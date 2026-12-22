@@ -8,9 +8,9 @@ Victorias sin desmayos, en rango alto y con la misma duración en solitario y en
 
 |Dificultad|Minutos|Grupo|Grupo/min|Solitario|Solitario/min|
 |---|---:|---:|---:|---:|---:|
-|Normal|5|40|8,0|120|24,0|
-|Curtido|10|80|8,0|240|24,0|
-|Archicurtido|25|250|10,0|750|30,0|
+|Normal|5|40|8,0|80|16,0|
+|Curtido|10|80|8,0|160|16,0|
+|Archicurtido|25|250|10,0|500|20,0|
 
 ## Misiones y horas para llegar a cada rango
 
@@ -34,9 +34,9 @@ Sin desmayos en las victorias. En la derrota se supone un desmayo en grupo y tre
 
 |Dificultad|Grupo|Solitario|
 |---|---:|---:|
-|Normal|80%|60%|
-|Curtido|67%|43%|
-|Archicurtido|39%|19%|
+|Normal|80%|69%|
+|Curtido|67%|53%|
+|Archicurtido|39%|26%|
 
 ## Combinaciones más rentables
 
@@ -44,14 +44,14 @@ Puntos por minuto con las duraciones orientativas. Una misión con varios objeti
 
 |Combinación|Multiplicador|Puntos|Puntos/min|
 |---|---:|---:|---:|
-|Archicurtido, rango maestro, solitario, varios objetivos|×4,80|1200|48,0|
-|Archicurtido, rango alto, solitario, varios objetivos|×4,30|1075|43,0|
-|Normal, rango maestro, solitario, varios objetivos|×4,80|192|38,4|
-|Curtido, rango maestro, solitario, varios objetivos|×4,80|384|38,4|
-|Archicurtido, rango maestro, solitario|×3,50|875|35,0|
-|Normal, rango alto, solitario, varios objetivos|×4,30|172|34,4|
-|Curtido, rango alto, solitario, varios objetivos|×4,30|344|34,4|
-|Archicurtido, rango alto, solitario|×3,00|750|30,0|
+|Archicurtido, rango maestro, solitario, varios objetivos|×2,80|700|28,0|
+|Archicurtido, rango maestro, solitario|×2,50|625|25,0|
+|Archicurtido, rango alto, solitario, varios objetivos|×2,30|575|23,0|
+|Normal, rango maestro, solitario, varios objetivos|×2,80|112|22,4|
+|Curtido, rango maestro, solitario, varios objetivos|×2,80|224|22,4|
+|Normal, rango maestro, solitario|×2,50|100|20,0|
+|Curtido, rango maestro, solitario|×2,50|200|20,0|
+|Archicurtido, rango alto, solitario|×2,00|500|20,0|
 
 ## Simulación de perfiles
 
@@ -70,8 +70,8 @@ Puntos por minuto con las duraciones orientativas. Una misión con varios objeti
 |---|---:|---:|---:|
 |Principiante|0%|-|-|
 |Experimentado|100%|372|62,2 h|
-|Experto|100%|69|18,2 h|
+|Experto|100%|77|20,4 h|
 |Solo archicurtidos|100%|141|58,8 h|
-|Siempre en solitario|100%|117|19,5 h|
+|Siempre en solitario|100%|200|33,3 h|
 |Siempre en grupo|100%|563|93,8 h|
 

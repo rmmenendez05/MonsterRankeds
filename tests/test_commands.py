@@ -3,9 +3,9 @@
 import unittest
 from unittest.mock import patch
 
+import discord
+
 from core import database
-from models.hunt import Weapons
-from services.hunt_stats import Favorites
 from main import MonsterRankedsBot, register_commands
 
 from tests.command_test_case import ANA, BETO, CommandTestCase
@@ -13,13 +13,11 @@ from tests.command_test_case import ANA, BETO, CommandTestCase
 NO_ACCOUNT = "Todavía no tienes cuenta. Usa `/login` para crearla."
 HUNT = {
     "juego": "MH_WORLD",
-    "monstruo": "Azure Rathalos",
     "dificultad": "NORMAL",
     "rango": "RANGO_ALTO",
     "victoria": True,
     "desmayos": 0,
     "solear": False,
-    "arma": "ESPADA_LARGA",
 }
 
 
@@ -113,41 +111,11 @@ class ProfileTests(CommandTestCase):
         self.assertEqual(reply.text, f"Perfil de <@{BETO}>")
         self.assertIsNotNone(reply.image)
 
-    def test_card_shows_favorite_monster_and_weapon(self):
+    def test_card_after_hunting(self):
         self.run_command("login")
         self.run_command("link", juego="MH_WORLD", nombre="Ana")
-        self.run_command("link", juego="MH_RISE", nombre="Ana")
-        self.run_command("hunt", **HUNT | {"arma": "ARCO"})
-        self.run_command("hunt", **HUNT | {"monstruo": "Rathian", "arma": "ARCO"})
-        self.run_command("hunt", **HUNT | {"monstruo": "Rathian", "arma": "MARTILLO"})
-        favorites = self.favorites_on_card()
-        self.assertEqual(favorites, {"MH_WORLD": Favorites("Rathian", Weapons.ARCO)})
-
-    def test_card_shows_the_icon_of_the_favorite_monster(self):
-        import services.profile_card as profile_card
-
-        self.run_command("login")
-        self.run_command("link", juego="MH_WORLD", nombre="Ana")
-        self.run_command("hunt", **HUNT | {"monstruo": "Diablos"})
-        with patch.object(
-            profile_card, "render_monster_icon", wraps=profile_card.render_monster_icon
-        ) as icon:
-            self.run_command()
-        self.assertEqual(icon.call_args.args[:2], ("MH_WORLD", "Diablos"))
-
-    def test_card_without_hunts(self):
-        self.run_command("login")
-        self.run_command("link", juego="MH_WORLD", nombre="Ana")
-        self.assertEqual(self.favorites_on_card(), {})
-
-    def favorites_on_card(self, **options) -> dict:
-        import controller.responses as responses
-
-        with patch.object(
-            responses, "render_profile_card", wraps=responses.render_profile_card
-        ) as render:
-            self.assertIsNotNone(self.run_command(**options).image)
-        return render.call_args.kwargs["favorites"]
+        self.run_command("hunt", **HUNT)
+        self.assertIsNotNone(self.run_command().image)
 
     def test_other_player_without_account(self):
         reply = self.run_command(usuario=BETO)
@@ -171,50 +139,71 @@ class HuntTests(CommandTestCase):
     def test_win_adds_points(self):
         self.link()
         reply = self.run_command(**HUNT)
-        self.assertIn("En grupo, 0 desmayos, con espada larga", reply.text)
+        self.assertIn("**1 monstruo** (normal): victoria", reply.text)
+        self.assertIn("Monster Hunter: World, rango alto", reply.text)
+        self.assertIn("En grupo, 0 desmayos", reply.text)
+        # Sin bonificaciones solo cuenta la base
+        self.assertIn("Caza: +40\n", reply.text)
         self.assertIn("**Total: +40 puntos**", reply.text)
         self.assertIsNotNone(reply.image)
 
     def test_optional_bonuses(self):
         self.link()
-        hunt = HUNT | {"dificultad": "CURTIDO", "solear": True}
-        reply = self.run_command(**hunt, monstruo_2="rathian")
-        # 80 × (1 + 2 + 1,3): un segundo monstruo da la bonificación de varios objetivos
-        self.assertIn("**Azure Rathalos, Rathian** (curtido): victoria", reply.text)
+        hunt = HUNT | {"dificultad": "CURTIDO", "solear": True, "monstruos": 2}
+        reply = self.run_command(**hunt)
+        # 80 + 80 × (1 + 0,3): dos monstruos dan la bonificación de varios objetivos
+        self.assertIn("**2 monstruos** (curtido): victoria", reply.text)
         self.assertIn("En solitario, 0 desmayos", reply.text)
-        self.assertIn("Caza: 80 × 4,3 = +344", reply.text)
-        self.assertIn("Subes a", reply.text)
+        self.assertIn("Caza: 80 + 80 × 1,3 = +184", reply.text)
+        self.assertIn("**Total: +184 puntos**", reply.text)
+        self.assertNotIn("Subes a", reply.text)
 
     def test_options(self):
         bot = MonsterRankedsBot()
         register_commands(bot)
         definition = bot.tree.get_command("hunt").to_dict(bot.tree)
-        names = [option["name"] for option in definition["options"]]
-        self.assertIn("solear", names)
-        self.assertNotIn("solitario", names)
-        self.assertNotIn("varios_objetivos", names)
-        weapon = next(o for o in definition["options"] if o["name"] == "arma")
-        self.assertTrue(weapon["required"])
-        choices = {choice["name"]: choice["value"] for choice in weapon["choices"]}
-        self.assertEqual(len(choices), 14)
-        self.assertEqual(choices["Espada larga"], "ESPADA_LARGA")
-        self.assertEqual(choices["Espada y escudo"], "ESPADA_Y_ESCUDO")
-        extras = {o["name"]: o for o in definition["options"] if o["name"].startswith("monstruo_")}
-        self.assertEqual(list(extras), ["monstruo_2", "monstruo_3", "monstruo_4"])
-        for option in extras.values():
-            self.assertFalse(option.get("required", False))
-            self.assertTrue(option["autocomplete"])
+        options = {option["name"]: option for option in definition["options"]}
+        self.assertEqual(
+            list(options),
+            ["juego", "dificultad", "rango", "victoria", "desmayos", "solear", "monstruos", "mision"],
+        )
+        ranks = {choice["name"]: choice["value"] for choice in options["rango"]["choices"]}
+        self.assertEqual(
+            ranks,
+            {"Rango bajo": "RANGO_BAJO", "Rango alto": "RANGO_ALTO", "Rango maestro": "RANGO_MAESTRO"},
+        )
+        monsters = options["monstruos"]
+        self.assertEqual(monsters["type"], discord.AppCommandOptionType.integer.value)
+        self.assertFalse(monsters.get("required", False))
+        self.assertEqual((monsters["min_value"], monsters["max_value"]), (1, 4))
+        self.assertEqual(options["solear"]["type"], discord.AppCommandOptionType.boolean.value)
+        self.assertFalse(options["solear"].get("required", False))
+        self.assertFalse(any(option.get("autocomplete") for option in options.values()))
+
+    def test_without_solear_or_monstruos_it_is_one_monster_in_a_group(self):
+        self.link()
+        hunt = {name: value for name, value in HUNT.items() if name != "solear"}
+        reply = self.run_command(**hunt)
+        self.assertIn("**1 monstruo** (normal): victoria", reply.text)
+        self.assertIn("En grupo, 0 desmayos", reply.text)
+        self.assertIn("**Total: +40 puntos**", reply.text)
 
     def test_up_to_four_monsters_count_as_one_bonus(self):
         self.link()
-        extras = {"monstruo_2": "Rathian", "monstruo_3": "Diablos", "monstruo_4": "Rathian"}
-        reply = self.run_command(**HUNT | extras)
-        # 40 × (1 + 1,3): la bonificación es la misma con 2 que con 4 monstruos
-        self.assertIn("**Azure Rathalos, Rathian, Diablos, Rathian** (normal)", reply.text)
-        self.assertIn("**Total: +92 puntos**", reply.text)
-        reply = self.run_command(**HUNT | {"monstruo_3": "Diablos"})
-        self.assertIn("**Azure Rathalos, Diablos** (normal)", reply.text)
-        self.assertIn("**Total: +92 puntos**", reply.text)
+        # 40 + 40 × 0,3: la bonificación es la misma con 2 que con 4 monstruos
+        for monsters, text in ((2, "**2 monstruos**"), (4, "**4 monstruos**")):
+            with self.subTest(monsters):
+                reply = self.run_command(**HUNT | {"monstruos": monsters})
+                self.assertIn(text, reply.text)
+                self.assertIn("**Total: +52 puntos**", reply.text)
+        reply = self.run_command(**HUNT | {"monstruos": 1})
+        self.assertIn("**Total: +40 puntos**", reply.text)
+
+    def test_low_rank_halves_the_points(self):
+        self.link()
+        reply = self.run_command(**HUNT | {"rango": "RANGO_BAJO", "solear": True})
+        self.assertIn("Caza: (40 + 40 × 1) × 0,5 = +40", reply.text)
+        self.assertIn("**Total: +40 puntos**", reply.text)
 
     def test_defeat_takes_points(self):
         self.link()
@@ -235,15 +224,9 @@ class HuntTests(CommandTestCase):
         self.link()
         cases = (
             ({"mision": "Aquí no hay quien viva"}, "no vale para el ranked"),
-            ({"monstruo": "Pikachu"}, "no está en Monster Hunter: World"),
-            ({"monstruo_2": "Pikachu"}, "no está en Monster Hunter: World"),
-            ({"monstruo_4": "Rey Dau"}, "no está en Monster Hunter: World"),
-            ({"juego": "MH_WILDS", "monstruo": "Rey Dau", "rango": "RANGO_MAESTRO"},
-             "todavía no tiene rango maestro"),
-            ({"juego": "MH_RISE", "monstruo": "Rathalos", "dificultad": "CURTIDO"},
-             "curtido significa afligido"),
-            ({"juego": "MH_RISE", "monstruo": "Rathalos", "dificultad": "ARCHICURTIDO"},
-             "no puede ser archicurtido"),
+            ({"juego": "MH_WILDS", "rango": "RANGO_MAESTRO"}, "todavía no tiene rango maestro"),
+            ({"juego": "MH_RISE", "dificultad": "ARCHICURTIDO"},
+             "En Rise solo hay archicurtidos en rango maestro"),
             ({"dificultad": "ARCHICURTIDO", "rango": "RANGO_BAJO"},
              "No hay archicurtidos de rango bajo"),
         )
@@ -251,16 +234,6 @@ class HuntTests(CommandTestCase):
             with self.subTest(expected):
                 self.assertIn(expected, self.run_command(**HUNT | changes).text)
         self.assertIn("Todavía no hay cazas", self.run_command("history").text)
-
-    def test_monster_autocomplete(self):
-        self.assertIn("Fatalis", self.autocomplete("monstruo", juego="MH_WORLD", monstruo="fata"))
-        self.assertEqual(self.autocomplete("monstruo", juego="MH_WILDS", monstruo="fatalis"), [])
-        # Discord no admite más de 25 sugerencias
-        self.assertEqual(len(self.autocomplete("monstruo", monstruo="")), 25)
-        for extra in ("monstruo_2", "monstruo_3", "monstruo_4"):
-            with self.subTest(extra):
-                found = self.autocomplete(extra, juego="MH_WORLD", **{extra: "fata"})
-                self.assertIn("Fatalis", found)
 
 
 class HistoryTests(CommandTestCase):
@@ -290,23 +263,11 @@ class HistoryTests(CommandTestCase):
         for options in ({}, {"juego": "MH_WORLD"}):
             text, hunts = self.history_card(**options)
             self.assertEqual(text, "Tus últimas cazas: 1 de 1")
-            self.assertEqual(hunts, [(["Azure Rathalos"], 40)])
-        self.run_command("hunt", **HUNT | {"monstruo_2": "Rathian"})
+            self.assertEqual(hunts, [(1, 40)])
+        self.run_command("hunt", **HUNT | {"monstruos": 3})
         text, hunts = self.history_card()
-        self.assertEqual(hunts, [(["Azure Rathalos", "Rathian"], 92), (["Azure Rathalos"], 40)])
+        self.assertEqual(hunts, [(3, 52), (1, 40)])
         self.assertIn("Todavía no hay cazas", self.run_command(juego="MH_RISE").text)
-
-    def test_shows_the_icon_of_each_monster(self):
-        import services.history_card as history_card
-
-        self.run_command("login")
-        self.run_command("link", juego="MH_WORLD", nombre="Ana")
-        self.run_command("hunt", **HUNT | {"monstruo": "Diablos"})
-        with patch.object(
-            history_card, "render_monster_icon", wraps=history_card.render_monster_icon
-        ) as icon:
-            self.history_card()
-        self.assertEqual(icon.call_args.args[:2], ("MH_WORLD", "Diablos"))
 
     def test_shows_only_the_last_ten(self):
         self.run_command("login")
@@ -336,6 +297,7 @@ class StatsTests(CommandTestCase):
             self.assertEqual(values["Cazas"], "2")
             self.assertEqual(values["Victorias"], "1 (50%)")
             self.assertEqual(values["Puntos totales"], "-120")
+            self.assertNotIn("Monstruo más cazado", values)
 
 
 class RankingTests(CommandTestCase):

@@ -49,9 +49,8 @@ def register_commands(bot: MonsterRankedsBot) -> None:
         )
 
     users = UserRepository()
-    hunts = HuntService(users, HuntRepository())
-    UserController(UserService(users), hunts).register(bot.tree)
-    HuntController(hunts).register(bot.tree)
+    UserController(UserService(users)).register(bot.tree)
+    HuntController(HuntService(users, HuntRepository())).register(bot.tree)
     ActivityController(ActivityService(users)).register(bot)
 
 

@@ -58,8 +58,8 @@ PROFILES = [
 def make_report(hunt_type=NORMAL, quest_rank=ALTO, solo=False, multiple=False,
                 won=True, deaths=0) -> HuntReport:
     return HuntReport(
-        game=MonsterHunterGames.MH_WORLD, monster="", hunt_type=hunt_type, quest_rank=quest_rank,
-        won=won, deaths=deaths, solo=solo, multiple_targets=multiple,
+        game=MonsterHunterGames.MH_WORLD, hunt_type=hunt_type, quest_rank=quest_rank,
+        won=won, deaths=deaths, solo=solo, monsters=2 if multiple else 1,
     )
 
 

@@ -1,16 +1,14 @@
-"""Dibuja el historial de cazas en PNG: una fila por caza con el icono del monstruo."""
+"""Dibuja el historial de cazas en PNG: una fila por caza con la estrella de su rango."""
 
 from io import BytesIO
 
 from PIL import Image, ImageDraw, ImageFilter
 
 from models.hunt import Hunt, HuntReport, HuntTypes
-from models.monster import ALWAYS_ARCHICURTIDO
 from models.user import MonsterHunterGames
-from services.card_drawing import BACKGROUND, MUTED, PANEL, TEXT, TRACK, draw_text, load_font
-from services.display_names import GAME_NAMES, SHORT_GAME_NAMES, format_name
-from services.monster_icon import render_monster_icon
-from services.weapon_icon import render_weapon_icon
+from services.card_drawing import BACKGROUND, MUTED, PANEL, TEXT, draw_text
+from services.display_names import GAME_NAMES, SHORT_GAME_NAMES, format_name, monsters_text
+from services.rank_star import render_rank_star
 
 WIDTH = 1200
 MARGIN = 48
@@ -18,7 +16,6 @@ HEADER = 190
 ROW_HEIGHT = 120
 ROW_GAP = 16
 ICON = 88
-WEAPON = 34
 DETAILS_SIZE = 26
 SEPARATOR = " · "
 WIN = "#6cc070"
@@ -34,11 +31,10 @@ AURA_SIZE = 14  # cuánto sobresale del icono
 def aura_color(report: HuntReport) -> str | None:
     """Color del aura, o None si no lleva.
 
-    No la llevan los monstruos con la dificultad fija (Fatalis, Alatreon, Safi'jiiva…)
-    ni los de Rise, que no tiene curtidos ni archicurtidos de verdad: sus afligidos,
-    Apex y Risen solo cuentan como tales para los puntos.
+    No la llevan las cazas de Rise, que no tiene curtidos ni archicurtidos de verdad: sus
+    afligidos, Apex y Risen solo cuentan como tales para los puntos.
     """
-    if report.game is MonsterHunterGames.MH_RISE or report.monster in ALWAYS_ARCHICURTIDO:
+    if report.game is MonsterHunterGames.MH_RISE:
         return None
     return AURA_COLORS.get(report.hunt_type)
 
@@ -74,37 +70,21 @@ def _draw_row(
     draw.rounded_rectangle((MARGIN, y, WIDTH - MARGIN, y + ROW_HEIGHT), 20, fill=PANEL)
     left = MARGIN + 20
     icon_y = y + (ROW_HEIGHT - ICON) // 2
-    icon = render_monster_icon(report.game, report.monster, ICON)
-    if icon:
-        color = aura_color(report)
-        if color:
-            aura = _render_aura(icon, color)
-            image.paste(aura, (left - AURA_SIZE, icon_y - AURA_SIZE), aura)
-        image.paste(icon, (left, icon_y), icon)
-    else:
-        draw.rounded_rectangle((left, icon_y, left + ICON, icon_y + ICON), 16, fill=TRACK)
+    icon = render_rank_star(report.quest_rank, ICON)
+    color = aura_color(report)
+    if color:
+        aura = _render_aura(icon, color)
+        image.paste(aura, (left - AURA_SIZE, icon_y - AURA_SIZE), aura)
+    image.paste(icon, (left, icon_y), icon)
 
     text_x = left + ICON + 24
     points_x = WIDTH - MARGIN - 28
     name_width = points_x - 190 - text_x
+    draw_text(draw, (text_x, y + 42), hunt_title(report), 36, TEXT, bold=True, max_width=name_width)
     draw_text(
-        draw, (text_x, y + 42), ", ".join(report.monsters), 36, TEXT, bold=True, max_width=name_width
+        draw, (text_x, y + 86), SEPARATOR.join(hunt_details(hunt, show_game)), DETAILS_SIZE,
+        MUTED, max_width=name_width,
     )
-    details = hunt_details(hunt, show_game)
-    if report.weapon:
-        # El arma va la última, con su icono delante del nombre
-        *details, weapon = details
-        text = SEPARATOR.join(details) + SEPARATOR
-        draw_text(draw, (text_x, y + 86), text, DETAILS_SIZE, MUTED)
-        weapon_x = text_x + round(draw.textlength(text, font=load_font(DETAILS_SIZE, False)))
-        icon = render_weapon_icon(report.weapon, WEAPON)
-        image.paste(icon, (weapon_x, y + 86 - WEAPON // 2), icon)
-        draw_text(draw, (weapon_x + WEAPON + 6, y + 86), weapon, DETAILS_SIZE, MUTED)
-    else:
-        draw_text(
-            draw, (text_x, y + 86), SEPARATOR.join(details), DETAILS_SIZE, MUTED,
-            max_width=name_width,
-        )
 
     color = WIN if hunt.points > 0 else LOSS if hunt.points < 0 else MUTED
     draw_text(draw, (points_x, y + 42), f"{hunt.points:+d}", 40, color, bold=True, anchor="rm")
@@ -112,15 +92,18 @@ def _draw_row(
     draw_text(draw, (points_x, y + 86), result, 26, MUTED, anchor="rm")
 
 
+def hunt_title(report: HuntReport) -> str:
+    """Rango de la misión y cuántos monstruos tenía: «Rango alto, 2 monstruos»."""
+    return f"{format_name(report.quest_rank)}, {monsters_text(report.monsters)}"
+
+
 def hunt_details(hunt: Hunt, show_game: bool) -> list[str]:
-    """Fecha, dificultad, juego (si se ven todos) y arma, si la caza la guardó."""
+    """Fecha, dificultad y juego, si se ven todos."""
     report = hunt.report
     # La fecha va en UTC, que es como se guarda
     details = [hunt.created_at.strftime("%d/%m/%Y"), format_name(report.hunt_type).lower()]
     if show_game:
         details.append(SHORT_GAME_NAMES[report.game])
-    if report.weapon:
-        details.append(format_name(report.weapon).lower())
     return details
 
 

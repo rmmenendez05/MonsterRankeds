@@ -1,11 +1,10 @@
-import json
 import sqlite3
 import uuid
 from datetime import datetime
 
 from core.database import get_connection
 from models.character import Character
-from models.hunt import Hunt, HuntReport, HuntTypes, Weapons
+from models.hunt import Hunt, HuntReport, HuntTypes
 from models.user import MonsterHunterGames, SubRanks
 
 
@@ -17,26 +16,27 @@ class HuntRepository:
     """Guarda las cazas en la base de datos."""
 
     def save(self, hunt: Hunt, character: Character) -> None:
-        """Guarda la caza y el nuevo rango del personaje a la vez."""
+        """Guarda la caza y el nuevo rango del personaje a la vez.
+
+        La columna monster no admite vacíos en las bases antiguas, así que se guarda "".
+        """
         report = hunt.report
         with get_connection() as conn:
             conn.execute(
-                "INSERT INTO hunts (id, user_id, game, monster, extra_monsters, hunt_type,"
-                " quest_rank, won, deaths, solo, multiple_targets, weapon, points, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO hunts (id, user_id, game, monster, monster_count, hunt_type,"
+                " quest_rank, won, deaths, solo, multiple_targets, points, created_at)"
+                " VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     str(hunt.id),
                     str(hunt.user_id),
                     report.game.value,
-                    report.monster,
-                    json.dumps(report.extra_monsters),
+                    report.monsters,
                     report.hunt_type.value,
                     report.quest_rank.value,
                     report.won,
                     report.deaths,
                     report.solo,
                     report.multiple_targets,
-                    report.weapon and report.weapon.value,
                     hunt.points,
                     hunt.created_at.isoformat(),
                 ),
@@ -71,15 +71,12 @@ class HuntRepository:
             user_id=uuid.UUID(row["user_id"]),
             report=HuntReport(
                 game=MonsterHunterGames(row["game"]),
-                monster=row["monster"],
                 hunt_type=OLD_HUNT_TYPES.get(row["hunt_type"]) or HuntTypes(row["hunt_type"]),
                 quest_rank=SubRanks(row["quest_rank"]),
                 won=bool(row["won"]),
                 deaths=row["deaths"],
                 solo=bool(row["solo"]),
-                multiple_targets=bool(row["multiple_targets"]),
-                extra_monsters=json.loads(row["extra_monsters"]),
-                weapon=Weapons(row["weapon"]) if row["weapon"] else None,
+                monsters=row["monster_count"],
             ),
             points=row["points"],
             created_at=datetime.fromisoformat(row["created_at"]),

@@ -5,7 +5,7 @@ import uuid
 from contextlib import closing
 
 from core import database
-from models.hunt import HuntTypes, Weapons
+from models.hunt import HuntTypes
 from repository.hunt_repository import HuntRepository
 from services.hunt_service import HuntService
 from repository.user_repository import UserRepository
@@ -112,17 +112,29 @@ class MigrationTests(DatabaseTestCase):
                     old = self.columns(conn, table, original=True)
                     self.assertEqual(self.columns(conn, table)[: len(old)], old)
             added = self.columns(conn, "hunts")[len(self.columns(conn, "hunts", True)):]
-        self.assertEqual(sorted(added), ["extra_monsters", "solo", "weapon"])
+        self.assertEqual(sorted(added), ["extra_monsters", "monster_count", "solo", "weapon"])
 
     def test_old_hunts_are_read_with_the_new_fields(self):
         database.init_database()
-        hunts = {h.report.monster: h for h in HuntRepository().get_by_user(uuid.UUID(USER))}
+        hunts = {h.points: h.report for h in HuntRepository().get_by_user(uuid.UUID(USER))}
+        # Con varios objetivos y sin saber cuántos eran, se cuentan dos monstruos
         self.assertEqual(
-            {m: (h.report.solo, h.report.extra_monsters, h.report.weapon) for m, h in hunts.items()},
-            {"Rathian": (True, [], None), "Diablos": (False, [], None), "Fatalis": (False, [], None)},
+            {points: (r.solo, r.monsters, r.multiple_targets) for points, r in hunts.items()},
+            {336: (True, 2, True), 40: (False, 1, False), -160: (False, 1, False)},
         )
-        self.assertTrue(hunts["Rathian"].report.multiple_targets)
-        self.assertEqual(hunts["Rathian"].points, 336)
+
+    def test_hunts_with_monster_names_keep_how_many_there_were(self):
+        """Entre la 1.0 y esta versión se guardaban los nombres de los otros monstruos."""
+        database.init_database()
+        with closing(sqlite3.connect(self.file)) as conn, conn:
+            conn.execute("ALTER TABLE hunts DROP COLUMN monster_count")
+            conn.execute(
+                "UPDATE hunts SET extra_monsters = '[\"Diablos\", \"Rathalos\"]'"
+                " WHERE monster = 'Rathian'"
+            )
+        database.init_database()
+        monsters = sorted(h.report.monsters for h in HuntRepository().get_by_user(uuid.UUID(USER)))
+        self.assertEqual(monsters, [1, 1, 3])
 
     def test_running_it_again_changes_nothing(self):
         database.init_database()
@@ -135,9 +147,9 @@ class MigrationTests(DatabaseTestCase):
     def test_new_hunts_can_be_saved(self):
         database.init_database()
         service = HuntService(UserRepository(), HuntRepository())
-        service.report_hunt(77, make_report(solo=True, weapon=Weapons.ARCO))
+        service.report_hunt(77, make_report(solo=True, monsters=3))
         latest = service.get_history(77)[0]
-        self.assertEqual((latest.report.solo, latest.report.weapon), (True, Weapons.ARCO))
+        self.assertEqual((latest.report.solo, latest.report.monsters), (True, 3))
         self.assertEqual(len(service.get_history(77)), 4)
 
     def test_nine_stars_difficulty_is_read_as_curtido_without_rewriting_it(self):
@@ -145,9 +157,7 @@ class MigrationTests(DatabaseTestCase):
         with closing(sqlite3.connect(self.file)) as conn, conn:
             conn.execute("UPDATE hunts SET hunt_type = 'CURTIDO_9_ESTRELLAS' WHERE monster = 'Rathian'")
         database.init_database()
-        (hunt,) = [
-            h for h in HuntRepository().get_by_user(uuid.UUID(USER)) if h.report.monster == "Rathian"
-        ]
+        (hunt,) = [h for h in HuntRepository().get_by_user(uuid.UUID(USER)) if h.points == 336]
         self.assertEqual(hunt.report.hunt_type, HuntTypes.CURTIDO)
         with closing(sqlite3.connect(self.file)) as conn:
             stored = conn.execute("SELECT hunt_type FROM hunts WHERE monster = 'Rathian'").fetchone()

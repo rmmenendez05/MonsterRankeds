@@ -9,20 +9,18 @@ from pathlib import Path
 from unittest.mock import patch
 
 from core import database
-from models.hunt import HuntTypes, Weapons
+from models.hunt import HuntTypes
 from models.user import MonsterHunterGames, Ranks, SubRanks
 from repository.hunt_repository import HuntRepository
 from repository.user_repository import UserRepository
 from services.display_names import points_text
 from services.hunt_service import (
-    AfflictedRankError,
     CharacterNotFoundError,
     ExcludedQuestError,
     HuntService,
     LowRankArchicurtidoError,
-    NeverArchicurtidoError,
     QuestRankNotAvailableError,
-    UnknownMonsterError,
+    RiseArchicurtidoError,
 )
 from services.hunt_stats import calculate_stats
 from services.ranking import total_points
@@ -56,39 +54,33 @@ class HuntServiceTests(DatabaseTestCase):
         self.accounts.link(PLAYER, WORLD, "Ana")
 
     def test_saves_hunt_and_updates_rank(self):
-        report = make_report(
-            HuntTypes.CURTIDO, solo=True, multiple_targets=True, monster="azure rathalos"
-        )
+        report = make_report(HuntTypes.CURTIDO, solo=True, monsters=2)
         result = self.service.report_hunt(PLAYER, report)
 
-        # 80 × (1 + 2 + 1,3) = 344: sube un subrango y los 144 que sobran se pierden
-        self.assertEqual(result.score.total, 344)
+        # 80 + 80 × (1 + 0,3) = 184: no llega a los 200 del subrango
+        self.assertEqual(result.score.total, 184)
+        _, (character,) = self.accounts.get_profile(PLAYER)
+        self.assertEqual(
+            (character.rank, character.subrank, character.rank_exp),
+            (Ranks.PAPEL_CON_DIARREA, SubRanks.RANGO_BAJO, 184),
+        )
+        (hunt,) = self.service.get_history(PLAYER)
+        self.assertEqual(hunt.report, result.report)
+        self.assertEqual((hunt.report.monsters, hunt.points), (2, 184))
+
+    def test_reaching_the_subrank_cost_goes_up_and_loses_the_surplus(self):
+        # 250 + 250 × 1 = 500: sube un subrango y los 300 que sobran se pierden
+        self.service.report_hunt(PLAYER, make_report(HuntTypes.ARCHICURTIDO, solo=True))
         _, (character,) = self.accounts.get_profile(PLAYER)
         self.assertEqual(
             (character.rank, character.subrank, character.rank_exp),
             (Ranks.PAPEL_CON_DIARREA, SubRanks.RANGO_ALTO, 0),
         )
-        (hunt,) = self.service.get_history(PLAYER)
-        self.assertEqual(hunt.report, result.report)
-        self.assertEqual((hunt.report.monster, hunt.points), ("Azure Rathalos", 344))
 
-    def test_extra_monsters_are_saved_with_their_real_names(self):
-        report = make_report(extra_monsters=["rathian", "DIABLOS"], multiple_targets=True)
-        result = self.service.report_hunt(PLAYER, report)
-        self.assertEqual(result.report.extra_monsters, ["Rathian", "Diablos"])
-        (hunt,) = self.service.get_history(PLAYER)
-        self.assertEqual(hunt.report, result.report)
-
-    def test_weapon_is_saved(self):
-        self.service.report_hunt(PLAYER, make_report(weapon=Weapons.CORNAMUSA))
-        (hunt,) = self.service.get_history(PLAYER)
-        self.assertEqual(hunt.report.weapon, Weapons.CORNAMUSA)
-
-    def test_extra_monsters_must_be_from_the_same_game(self):
-        for extras in (["Pikachu"], ["Rathian", "Rey Dau"]):
-            with self.subTest(extras=extras), self.assertRaises(UnknownMonsterError):
-                self.service.report_hunt(PLAYER, make_report(extra_monsters=extras))
-        self.assertEqual(self.service.get_history(PLAYER), [])
+    def test_number_of_monsters_is_saved(self):
+        for monsters in (1, 4):
+            self.service.report_hunt(PLAYER, make_report(monsters=monsters))
+            self.assertEqual(self.service.get_history(PLAYER)[0].report.monsters, monsters)
 
     def test_top_ranks_only_move_with_master_rank_quests(self):
         bajo, alto, maestro = SubRanks
@@ -128,17 +120,16 @@ class HuntServiceTests(DatabaseTestCase):
             with self.subTest(game=game, start=start, won=won):
                 with database.get_connection() as conn:
                     conn.execute("UPDATE characters SET rank = ?, subrank = ?, rank_exp = ?", start)
-                monster = "Rey Dau" if game == WILDS else "Rathian"
-                report = make_report(game=game, monster=monster, won=won)
+                report = make_report(game=game, won=won)
                 after = self.service.report_hunt(PLAYER, report).after
                 self.assertEqual((after.rank, after.subrank, after.rank_exp), expected)
                 self.assertEqual(points_text(after), text)
 
     def test_history_is_newest_first_and_filters_by_game(self):
-        for monster in ("Rathian", "Diablos"):
-            self.service.report_hunt(PLAYER, make_report(monster=monster))
+        for monsters in (1, 3):
+            self.service.report_hunt(PLAYER, make_report(monsters=monsters))
         history = self.service.get_history(PLAYER, WORLD)
-        self.assertEqual([h.report.monster for h in history], ["Diablos", "Rathian"])
+        self.assertEqual([h.report.monsters for h in history], [3, 1])
         self.assertEqual(self.service.get_history(PLAYER, WILDS), [])
 
     def test_stats(self):
@@ -149,55 +140,31 @@ class HuntServiceTests(DatabaseTestCase):
         self.assertEqual((stats.hunts, stats.wins, stats.points, stats.deaths), (2, 1, -120, 1))
         self.assertEqual((stats.best, stats.win_rate), (40, 0.5))
 
-    def test_special_monster_counts_as_archicurtido(self):
-        self.accounts.link(PLAYER, WILDS, "Ana")
-        for game, monster, rank, points in (
-            (WILDS, "Gogmazios", SubRanks.RANGO_ALTO, 250),
-            (WORLD, "Kulve Taroth", SubRanks.RANGO_ALTO, 250),
-            (WORLD, "Safi'jiiva", SubRanks.RANGO_MAESTRO, 375),
-            (WORLD, "Alatreon", SubRanks.RANGO_MAESTRO, 375),
-            (WORLD, "Fatalis", SubRanks.RANGO_MAESTRO, 375),
-        ):
-            for hunt_type in HuntTypes:
-                report = make_report(hunt_type, game=game, monster=monster, quest_rank=rank)
-                with self.subTest(monster=monster, hunt_type=hunt_type):
-                    result = self.service.report_hunt(PLAYER, report)
-                    self.assertEqual(result.report.hunt_type, HuntTypes.ARCHICURTIDO)
-                    self.assertEqual(result.score.total, points)
-
-    def test_omega_is_only_normal_or_curtido(self):
-        self.accounts.link(PLAYER, WILDS, "Ana")
-        for hunt_type, points in ((HuntTypes.NORMAL, 40), (HuntTypes.CURTIDO, 80)):
-            report = make_report(hunt_type, game=WILDS, monster="Omega Planetes")
-            self.assertEqual(self.service.report_hunt(PLAYER, report).score.total, points)
-        with self.assertRaises(NeverArchicurtidoError):
-            report = make_report(HuntTypes.ARCHICURTIDO, game=WILDS, monster="Omega Planetes")
-            self.service.report_hunt(PLAYER, report)
+    def test_difficulty_is_the_one_chosen(self):
+        """Sin monstruo no hay dificultades fijas: cuenta la que elige el jugador."""
+        for hunt_type, points in ((HuntTypes.NORMAL, 40), (HuntTypes.ARCHICURTIDO, 250)):
+            with self.subTest(hunt_type=hunt_type):
+                result = self.service.report_hunt(PLAYER, make_report(hunt_type))
+                self.assertEqual((result.report.hunt_type, result.score.total), (hunt_type, points))
 
     def test_rise_difficulties(self):
+        """En Rise, los curtidos son afligidos o Apex; los archicurtidos, Risen, Amatsu y
+        Primordial Malzeno, que solo están en rango maestro."""
         self.accounts.link(PLAYER, RISE, "Ana")
-        alto, maestro = SubRanks.RANGO_ALTO, SubRanks.RANGO_MAESTRO
+        bajo, alto, maestro = SubRanks
         normal, curtido, archicurtido = HuntTypes
-        # Los Risen y los Apex tienen dificultad fija; los afligidos se eligen como curtidos
-        for monster, chosen, rank, expected, points in (
-            ("Magnamalo", normal, alto, normal, 40),
-            ("Magnamalo", curtido, maestro, curtido, 120),
-            ("Apex Zinogre", normal, alto, curtido, 80),
-            ("Risen Teostra", normal, maestro, archicurtido, 375),
-            ("Amatsu", curtido, maestro, archicurtido, 375),
-            ("Primordial Malzeno", normal, maestro, archicurtido, 375),
+        for hunt_type, rank, points in (
+            (normal, alto, 40),
+            (curtido, alto, 80),  # los Apex
+            (curtido, maestro, 120),
+            (archicurtido, maestro, 375),
         ):
-            report = make_report(chosen, game=RISE, monster=monster, quest_rank=rank)
-            with self.subTest(monster=monster, chosen=chosen):
-                result = self.service.report_hunt(PLAYER, report)
-                self.assertEqual((result.report.hunt_type, result.score.total), (expected, points))
+            report = make_report(hunt_type, game=RISE, quest_rank=rank)
+            with self.subTest(hunt_type=hunt_type, rank=rank):
+                self.assertEqual(self.service.report_hunt(PLAYER, report).score.total, points)
 
-        for error, report in (
-            (AfflictedRankError, make_report(curtido, game=RISE, monster="Magnamalo")),
-            (NeverArchicurtidoError, make_report(archicurtido, game=RISE, monster="Magnamalo")),
-        ):
-            with self.subTest(error=error.__name__), self.assertRaises(error):
-                self.service.report_hunt(PLAYER, report)
+        with self.assertRaises(RiseArchicurtidoError):
+            self.service.report_hunt(PLAYER, make_report(archicurtido, game=RISE))
 
     def test_global_ranking_adds_every_game(self):
         self.accounts.login(2, "beto")
@@ -251,8 +218,7 @@ class HuntServiceTests(DatabaseTestCase):
     def test_rejects_invalid_reports(self):
         cases = [
             (AccountNotFoundError, 1, make_report()),
-            (CharacterNotFoundError, PLAYER, make_report(game=WILDS, monster="Rey Dau")),
-            (UnknownMonsterError, PLAYER, make_report(monster="Rey Dau")),
+            (CharacterNotFoundError, PLAYER, make_report(game=WILDS)),
             (
                 LowRankArchicurtidoError,
                 PLAYER,
@@ -261,7 +227,7 @@ class HuntServiceTests(DatabaseTestCase):
             (
                 QuestRankNotAvailableError,
                 PLAYER,
-                make_report(game=WILDS, monster="Rey Dau", quest_rank=SubRanks.RANGO_MAESTRO),
+                make_report(game=WILDS, quest_rank=SubRanks.RANGO_MAESTRO),
             ),
         ]
         for error, player, report in cases:

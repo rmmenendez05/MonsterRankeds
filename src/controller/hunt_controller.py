@@ -4,36 +4,34 @@ from io import BytesIO
 import discord
 from discord import app_commands
 
-from controller.options import GameOption, WeaponOption
+from controller.options import GameOption, QuestRankOption
 from controller.responses import send_account_not_found, send_card
-from models.hunt import Hunt, HuntReport, HuntTypes
+from models.hunt import MAX_MONSTERS, Hunt, HuntReport, HuntTypes
 from models.user import MonsterHunterGames, SubRanks
 from services.hunt_service import (
-    AfflictedRankError,
     CharacterNotFoundError,
     ExcludedQuestError,
     HuntResult,
     HuntService,
     LowRankArchicurtidoError,
-    NeverArchicurtidoError,
     QuestRankNotAvailableError,
-    UnknownMonsterError,
+    RiseArchicurtidoError,
 )
 from services.history_card import render_history_card
 from services.hunt_stats import HuntStats, calculate_stats
-from services.display_names import GAME_NAMES, format_name, rank_name
+from services.display_names import GAME_NAMES, format_name, monsters_text, rank_name
+from services.ranking import LOW_RANK_DIVISOR, get_bonus
 from services.user_service import AccountNotFoundError
 
-MAX_AUTOCOMPLETE = 25  # límite de Discord
 HISTORY_LENGTH = 10
 
 # Aviso para cada caza rechazada. No se guarda ninguna
 ERROR_MESSAGES = {
     ExcludedQuestError: "Esa misión no vale para el ranked, así que no se ha registrado.",
-    UnknownMonsterError: "Ese monstruo no está en {game}. Elígelo de la lista.",
     QuestRankNotAvailableError: "{game} todavía no tiene {rank}.",
-    AfflictedRankError: "En Rise, curtido significa afligido, y solo los hay en rango maestro.",
-    NeverArchicurtidoError: "Ese monstruo no puede ser archicurtido. Elige normal o curtido.",
+    RiseArchicurtidoError: (
+        "En Rise solo hay archicurtidos en rango maestro: los Risen, Amatsu y Primordial Malzeno."
+    ),
     LowRankArchicurtidoError: "No hay archicurtidos de rango bajo. Elige rango alto o maestro.",
     CharacterNotFoundError: "No tienes personaje en {game}. Usa `/link` para vincularlo.",
 }
@@ -49,58 +47,35 @@ class HuntController:
         @tree.command(name="hunt", description="Registra una caza y actualiza tu rango")
         @app_commands.describe(
             juego="Juego en el que has cazado",
-            monstruo="Escribe parte del nombre y elígelo de la lista",
-            dificultad="Dificultad de la misión. En Rise, los afligidos son curtidos",
+            dificultad="Dificultad de la misión. En Rise, los afligidos y los Apex son curtidos",
             rango="Rango de la misión",
             victoria="¿Habéis completado la misión?",
             desmayos="Tus desmayos, sin contar los del resto del grupo",
-            solear="¿Has cazado en solitario?",
-            arma="Arma que has usado",
-            monstruo_2="Solo si la misión tenía varios objetivos: el segundo monstruo",
-            monstruo_3="Solo si la misión tenía varios objetivos: el tercer monstruo",
-            monstruo_4="Solo si la misión tenía varios objetivos: el cuarto monstruo",
+            solear="¿Has cazado en solitario? Si lo dejas vacío, en grupo",
+            monstruos="Cuántos monstruos tenía la misión. Si lo dejas vacío, 1",
             mision="Nombre de la misión. Algunas de evento no valen",
         )
         async def hunt(
             interaction: discord.Interaction,
             juego: GameOption,
-            monstruo: app_commands.Range[str, 1, 100],
             dificultad: HuntTypes,
-            rango: SubRanks,
+            rango: QuestRankOption,
             victoria: bool,
             desmayos: app_commands.Range[int, 0, 5],
-            solear: bool,
-            arma: WeaponOption,
-            monstruo_2: app_commands.Range[str, 1, 100] | None = None,
-            monstruo_3: app_commands.Range[str, 1, 100] | None = None,
-            monstruo_4: app_commands.Range[str, 1, 100] | None = None,
+            solear: bool = False,
+            monstruos: app_commands.Range[int, 1, MAX_MONSTERS] = 1,
             mision: app_commands.Range[str, 1, 100] | None = None,
         ) -> None:
-            # Con un segundo monstruo, la misión es de varios objetivos
-            extras = [name for name in (monstruo_2, monstruo_3, monstruo_4) if name]
             report = HuntReport(
                 game=juego,
-                monster=monstruo,
                 hunt_type=dificultad,
                 quest_rank=rango,
                 won=victoria,
                 deaths=desmayos,
                 solo=solear,
-                multiple_targets=bool(extras),
-                extra_monsters=extras,
-                weapon=arma,
+                monsters=monstruos,
             )
             await self.hunt(interaction, report, mision)
-
-        @hunt.autocomplete("monstruo")
-        @hunt.autocomplete("monstruo_2")
-        @hunt.autocomplete("monstruo_3")
-        @hunt.autocomplete("monstruo_4")
-        async def search_monster(
-            interaction: discord.Interaction, current: str
-        ) -> list[app_commands.Choice[str]]:
-            names = self.service.search_monsters(interaction.namespace.juego, current)
-            return [app_commands.Choice(name=n, value=n) for n in names[:MAX_AUTOCOMPLETE]]
 
         @tree.command(name="history", description="Muestra tus últimas cazas y sus puntos")
         @app_commands.describe(juego="Déjalo vacío para ver todos los juegos")
@@ -131,13 +106,7 @@ class HuntController:
             await interaction.response.send_message(message, ephemeral=True)
             return
 
-        await send_card(
-            interaction,
-            result.user,
-            [result.after],
-            self._build_message(result),
-            self.service.get_favorites(result.user),
-        )
+        await send_card(interaction, result.user, [result.after], self._build_message(result))
 
     async def history(
         self, interaction: discord.Interaction, game: MonsterHunterGames | None
@@ -193,7 +162,6 @@ class HuntController:
         embed.add_field(name="Puntos totales", value=f"{stats.points:+d}")
         embed.add_field(name="Media por caza", value=_format_number(stats.points / stats.hunts))
         embed.add_field(name="Mejor caza", value=f"{stats.best:+d}")
-        embed.add_field(name="Monstruo más cazado", value=stats.favorite_monster)
         return embed
 
     @staticmethod
@@ -204,9 +172,10 @@ class HuntController:
         faints = "1 desmayo" if report.deaths == 1 else f"{report.deaths} desmayos"
         difficulty = format_name(report.hunt_type).lower()
         lines = [
-            f"**{", ".join(report.monsters)}** ({difficulty}): {'victoria' if report.won else 'derrota'}",
+            f"**{monsters_text(report.monsters)}** ({difficulty}):"
+            f" {'victoria' if report.won else 'derrota'}",
             f"{GAME_NAMES[report.game]}, {format_name(report.quest_rank).lower()}",
-            f"{people}, {faints}, con {format_name(report.weapon).lower()}",
+            f"{people}, {faints}",
         ]
         if not result.counts:
             lines.append(
@@ -215,8 +184,7 @@ class HuntController:
             )
             return "\n".join(lines)
         if report.won:
-            multiplier = f"{score.multiplier / 100:g}".replace(".", ",")
-            lines.append(f"Caza: {score.base} × {multiplier} = +{score.earned}")
+            lines.append(f"Caza: {_format_earned(result)}")
             if score.lost:
                 lines.append(f"Penalización por desmayos: -{score.lost}")
         lines.append(f"**Total: {score.total:+d} puntos**")
@@ -227,6 +195,21 @@ class HuntController:
             verb = "Subes" if score.total > 0 else "Bajas"
             lines.append(f"{verb} a **{rank_name(after[0])}, {format_name(after[1]).lower()}**")
         return "\n".join(lines)
+
+
+def _format_earned(result: HuntResult) -> str:
+    """La cuenta de la fórmula: base + base × bonificaciones, a la mitad en rango bajo."""
+    base, earned = result.score.base, result.score.earned
+    bonus = get_bonus(result.report)
+    sum_text = f"{base} + {base} × {_format_hundredths(bonus)}" if bonus else str(base)
+    if result.report.quest_rank is SubRanks.RANGO_BAJO:
+        half = _format_hundredths(100 // LOW_RANK_DIVISOR)
+        return f"({sum_text}) × {half} = +{earned}"
+    return f"{sum_text} = +{earned}" if bonus else f"+{earned}"
+
+
+def _format_hundredths(value: int) -> str:
+    return f"{value / 100:g}".replace(".", ",")
 
 
 def _format_number(value: float) -> str:

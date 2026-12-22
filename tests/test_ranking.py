@@ -9,6 +9,7 @@ from services.ranking import (
     POINTS_PER_SUBRANK,
     apply_points,
     calculate_score,
+    get_bonus,
     get_multiplier,
     points_per_minute,
 )
@@ -22,13 +23,12 @@ def make_report(hunt_type=NORMAL, **changes) -> HuntReport:
     """Misión de rango alto en grupo, ganada y sin desmayos, salvo que se indique otra cosa."""
     values = {
         "game": MonsterHunterGames.MH_WORLD,
-        "monster": "Azure Rathalos",
         "hunt_type": hunt_type,
         "quest_rank": ALTO,
         "won": True,
         "deaths": 0,
         "solo": False,
-        "multiple_targets": False,
+        "monsters": 1,
     }
     return HuntReport(**(values | changes))
 
@@ -42,21 +42,26 @@ class RulebookScoreTests(unittest.TestCase):
         self.assertEqual(total(), 40)
 
     def test_b_normal_solo(self):
-        self.assertEqual(total(solo=True), 120)
+        # 40 + 40 × 1
+        self.assertEqual(total(solo=True), 80)
 
     def test_c_curtido_solo(self):
-        self.assertEqual(total(CURTIDO, solo=True), 240)
+        self.assertEqual(total(CURTIDO, solo=True), 160)
 
     def test_d_archicurtido_solo(self):
-        self.assertEqual(total(ARCHICURTIDO, solo=True), 750)
+        self.assertEqual(total(ARCHICURTIDO, solo=True), 500)
 
     def test_e_maximum(self):
         """El reglamento pedía 1500 con las 9 estrellas, que ya no existen.
 
-        Son 250 × (1 + 0,5 + 2 + 1,3) = 250 × 4,8 = 1200.
+        Son 250 + 250 × (0,5 + 1 + 0,3) = 250 × 2,8 = 700.
         """
-        values = {"quest_rank": MAESTRO, "solo": True, "multiple_targets": True}
-        self.assertEqual(total(ARCHICURTIDO, **values), 1200)
+        values = {"quest_rank": MAESTRO, "solo": True, "monsters": 2}
+        self.assertEqual(total(ARCHICURTIDO, **values), 700)
+
+    def test_formula_example(self):
+        """El ejemplo de la fórmula: 80 + 80 × (1 + 0,3) = 184."""
+        self.assertEqual(total(CURTIDO, solo=True, monsters=2), 184)
 
     def test_f_win_with_two_deaths(self):
         self.assertEqual(total(deaths=2), -80)
@@ -70,14 +75,14 @@ class RulebookScoreTests(unittest.TestCase):
         self.assertEqual(total(won=False, deaths=1), -160)
 
     def test_i_group_defeat_with_the_highest_multiplier_uses_the_same_penalty(self):
-        """Sin las 9 estrellas, en grupo no se pasa de ×2,8: ya no hay misiones de más de ×3."""
+        """En grupo no se pasa de ×1,8: 1 + 0,5 + 0,3."""
         report = self._defeat_with_every_bonus(solo=False)
-        self.assertEqual(get_multiplier(report), 280)
+        self.assertEqual(get_multiplier(report), 180)
         self.assertEqual(calculate_score(report).total, -160)
 
-    def test_j_solo_defeat_above_x3_uses_the_same_penalty(self):
+    def test_j_solo_defeat_with_the_highest_multiplier_uses_the_same_penalty(self):
         report = self._defeat_with_every_bonus(solo=True)
-        self.assertGreater(get_multiplier(report), 300)
+        self.assertEqual(get_multiplier(report), 280)
         self.assertEqual(calculate_score(report).total, -160)
 
     def test_m_low_and_master_bonus_are_exclusive(self):
@@ -87,7 +92,7 @@ class RulebookScoreTests(unittest.TestCase):
     @staticmethod
     def _defeat_with_every_bonus(solo: bool) -> HuntReport:
         return make_report(
-            CURTIDO, quest_rank=MAESTRO, multiple_targets=True, solo=solo, won=False, deaths=1
+            CURTIDO, quest_rank=MAESTRO, monsters=2, solo=solo, won=False, deaths=1
         )
 
 
@@ -96,23 +101,38 @@ class ScoreRuleTests(unittest.TestCase):
         for hunt_type, points in ((NORMAL, 60), (CURTIDO, 120), (ARCHICURTIDO, 375)):
             with self.subTest(hunt_type=hunt_type):
                 self.assertEqual(total(hunt_type, quest_rank=MAESTRO), points)
-        # Se suma a las demás bonificaciones: 40 × (1 + 0,5 + 2)
-        self.assertEqual(total(quest_rank=MAESTRO, solo=True), 140)
+        # Se suma a las demás bonificaciones: 40 + 40 × (0,5 + 1)
+        self.assertEqual(total(quest_rank=MAESTRO, solo=True), 100)
 
     def test_archicurtido_by_rank(self):
         self.assertEqual(total(ARCHICURTIDO), 250)
         self.assertEqual(total(ARCHICURTIDO, quest_rank=MAESTRO), 375)
-        self.assertEqual(total(ARCHICURTIDO, quest_rank=MAESTRO, solo=True), 875)
+        self.assertEqual(total(ARCHICURTIDO, quest_rank=MAESTRO, solo=True), 625)
 
     def test_low_rank_gives_half_of_high_rank(self):
         self.assertEqual(total(quest_rank=BAJO), 20)
         self.assertEqual(total(CURTIDO, quest_rank=BAJO), 40)
-        self.assertEqual(total(quest_rank=BAJO, solo=True), 60)
-        for hunt_type, solo, multiple in product((NORMAL, CURTIDO), (False, True), (False, True)):
-            values = {"solo": solo, "multiple_targets": multiple}
+        self.assertEqual(total(quest_rank=BAJO, solo=True), 40)
+        for hunt_type, solo, monsters in product((NORMAL, CURTIDO), (False, True), (1, 2)):
+            values = {"solo": solo, "monsters": monsters}
             with self.subTest(hunt_type=hunt_type, **values):
                 low = total(hunt_type, quest_rank=BAJO, **values)
                 self.assertEqual(low * 2, total(hunt_type, **values))
+
+    def test_bonuses_add_up_from_the_base_value(self):
+        """No se encadenan: ×0,5 + ×1 = ×1,5, sobre la base. En centésimas."""
+        self.assertEqual(get_bonus(make_report()), 0)
+        self.assertEqual(get_bonus(make_report(quest_rank=MAESTRO, solo=True)), 150)
+        self.assertEqual(get_bonus(make_report(solo=True, monsters=2)), 130)
+        # El rango bajo no es una bonificación: divide el total
+        self.assertEqual(get_bonus(make_report(quest_rank=BAJO, solo=True)), 100)
+        self.assertEqual(get_multiplier(make_report(quest_rank=BAJO, solo=True)), 100)
+
+    def test_several_monsters_give_one_bonus(self):
+        """Con 2 a 4 monstruos la bonificación es la misma: 40 + 40 × 0,3."""
+        self.assertEqual([total(monsters=n) for n in range(1, 5)], [40, 52, 52, 52])
+        self.assertFalse(make_report(monsters=1).multiple_targets)
+        self.assertTrue(make_report(monsters=4).multiple_targets)
 
     def test_penalty_is_capped(self):
         self.assertEqual([total(won=False, deaths=n) for n in range(4)], [-100, -160, -180, -180])
@@ -120,8 +140,8 @@ class ScoreRuleTests(unittest.TestCase):
 
     def test_every_combination_is_exact_and_within_limits(self):
         flags = (False, True)
-        for hunt_type, rank, solo, multiple, won, deaths in product(
-            HuntTypes, SubRanks, flags, flags, flags, range(6)
+        for hunt_type, rank, solo, monsters, won, deaths in product(
+            HuntTypes, SubRanks, flags, range(1, 5), flags, range(6)
         ):
             if hunt_type is ARCHICURTIDO and rank is BAJO:
                 continue  # no existen
@@ -129,7 +149,7 @@ class ScoreRuleTests(unittest.TestCase):
                 hunt_type,
                 quest_rank=rank,
                 solo=solo,
-                multiple_targets=multiple,
+                monsters=monsters,
                 won=won,
                 deaths=deaths,
             )

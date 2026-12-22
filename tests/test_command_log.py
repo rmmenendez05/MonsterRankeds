@@ -89,12 +89,6 @@ class CommandLogTests(CommandTestCase):
         self.run_command("profile")
         self.assertEqual(len(self.lines()), 1)
 
-    def test_autocomplete_is_not_logged(self):
-        self.run_command("login")
-        self.command = "hunt"
-        self.autocomplete("monstruo", juego="MH_WORLD", monstruo="rath")
-        self.assertEqual(len(self.lines()), 1)
-
     def test_failures_are_logged(self):
         with (
             patch("services.user_service.UserService.login", side_effect=RuntimeError("roto")),

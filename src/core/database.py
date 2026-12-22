@@ -27,9 +27,11 @@ CREATE TABLE IF NOT EXISTS hunts (
     id                TEXT PRIMARY KEY,
     user_id           TEXT NOT NULL REFERENCES users(id),
     game              TEXT NOT NULL,
+    -- monster, extra_monsters y weapon solo se rellenaban en las cazas antiguas
     monster           TEXT NOT NULL,
     extra_monsters    TEXT NOT NULL DEFAULT '[]',  -- lista en JSON
-    weapon            TEXT,  -- vacía en las cazas antiguas
+    weapon            TEXT,
+    monster_count     INTEGER NOT NULL DEFAULT 1,
     hunt_type         TEXT NOT NULL,
     quest_rank        TEXT NOT NULL,
     won               INTEGER NOT NULL,
@@ -59,7 +61,8 @@ def init_database() -> None:
     """Crea el archivo y las tablas si todavía no existen, y pone al día las que ya hay.
 
     Al poner al día solo se añaden columnas: lo guardado no se borra ni se cambia. Las
-    columnas que ya no se usan (players, duration_seconds y nine_stars) se quedan como están.
+    columnas que ya no se usan (players, duration_seconds, nine_stars, monster,
+    extra_monsters y weapon) se quedan como están.
     """
     DATABASE_FILE.parent.mkdir(parents=True, exist_ok=True)
     with get_connection() as conn:
@@ -68,6 +71,7 @@ def init_database() -> None:
         _add_solo(conn)
         _add_hunt_column(conn, "extra_monsters", "TEXT NOT NULL DEFAULT '[]'")
         _add_hunt_column(conn, "weapon", "TEXT")
+        _add_monster_count(conn)
         conn.executescript(SCHEMA)
 
 
@@ -80,6 +84,24 @@ def _add_solo(conn: sqlite3.Connection) -> None:
     conn.execute("BEGIN")
     conn.execute("ALTER TABLE hunts ADD COLUMN solo INTEGER NOT NULL DEFAULT 0")
     conn.execute("UPDATE hunts SET solo = 1 WHERE players = 1")  # solo rellena la columna nueva
+    conn.commit()
+
+
+def _add_monster_count(conn: sqlite3.Connection) -> None:
+    """Migra las cazas que guardaban los nombres de los monstruos: se queda cuántos eran.
+
+    Las de varios objetivos sin nombres, de la versión 1.0, cuentan como dos.
+    """
+    hunt_columns = {row["name"] for row in conn.execute("PRAGMA table_info(hunts)")}
+    if not hunt_columns or "monster_count" in hunt_columns:
+        return
+
+    conn.execute("BEGIN")
+    conn.execute("ALTER TABLE hunts ADD COLUMN monster_count INTEGER NOT NULL DEFAULT 1")
+    conn.execute(
+        "UPDATE hunts SET monster_count ="
+        " MAX(1 + json_array_length(extra_monsters), CASE WHEN multiple_targets THEN 2 ELSE 1 END)"
+    )
     conn.commit()
 
 

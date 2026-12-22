@@ -6,8 +6,7 @@ from io import BytesIO
 import discord
 
 from models.character import Character
-from models.user import MonsterHunterGames, User
-from services.hunt_stats import Favorites
+from models.user import User
 from services.profile_card import render_profile_card
 
 
@@ -30,7 +29,6 @@ async def send_card(
     user: User,
     characters: list[Character],
     message: str,
-    favorites: dict[MonsterHunterGames, Favorites],
     avatar_of: discord.User | discord.Member | None = None,
 ) -> None:
     """Envía la tarjeta con el avatar indicado o, si no, el de quien usó el comando."""
@@ -38,9 +36,7 @@ async def send_card(
     # Descargar el avatar puede tardar: esto evita el límite de 3 segundos de Discord
     await interaction.response.defer(ephemeral=True)
     avatar = await read_avatar(avatar_owner)
-    image = await asyncio.to_thread(
-        render_profile_card, user, characters, avatar, favorites=favorites
-    )
+    image = await asyncio.to_thread(render_profile_card, user, characters, avatar)
     file = discord.File(BytesIO(image), filename="perfil.png")
     await interaction.followup.send(
         message, file=file, ephemeral=True, allowed_mentions=discord.AllowedMentions.none()

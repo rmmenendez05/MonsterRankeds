@@ -29,12 +29,13 @@ BASE_POINTS = {
     HuntTypes.ARCHICURTIDO: 250,
 }
 
-# Multiplicadores en centésimas (150 = 1,5), para que las cuentas sean exactas.
-# Las bonificaciones se suman al multiplicador base; el rango alto no tiene.
-BASE_MULTIPLIER = 100
-MASTER_RANK_BONUS = 50  # sin más bonificaciones, el rango maestro es ×1,5
-SOLO_BONUS = 200
-MULTIPLE_TARGETS_BONUS = 130
+# Bonificaciones en centésimas (50 = 0,5), para que las cuentas sean exactas.
+# Total = base + base × bonificaciones. No se encadenan: se suman entre sí, siempre
+# sobre la base (0,5 + 1 = 1,5). El rango alto no tiene.
+BASE_MULTIPLIER = 100  # la base, que siempre cuenta una vez
+MASTER_RANK_BONUS = 50
+SOLO_BONUS = 100
+MULTIPLE_TARGETS_BONUS = 30  # la misma con 2 que con 4 monstruos
 # El rango bajo no se suma: divide entre dos el multiplicador total (×0,5)
 LOW_RANK_DIVISOR = 2
 
@@ -57,7 +58,7 @@ class Score:
 
 
 def calculate_score(report: HuntReport) -> Score:
-    """Puntos de una partida: base × (1 + bonificaciones) - penalizaciones."""
+    """Puntos de una partida: base + base × bonificaciones - penalizaciones."""
     base = BASE_POINTS[report.hunt_type]
     multiplier = get_multiplier(report)
     # La división es exacta con los valores actuales; hay un test que lo comprueba
@@ -71,15 +72,21 @@ def counts_for_rank(rank: Ranks, quest_rank: SubRanks) -> bool:
     return rank not in MASTER_RANK_ONLY or quest_rank is SubRanks.RANGO_MAESTRO
 
 
-def get_multiplier(report: HuntReport) -> int:
-    """Multiplicador en centésimas. Cada misión tiene un solo rango, así que bajo y maestro se excluyen."""
-    multiplier = BASE_MULTIPLIER
+def get_bonus(report: HuntReport) -> int:
+    """Suma de las bonificaciones en centésimas, sin la base ni el recorte del rango bajo."""
+    bonus = 0
     if report.quest_rank is SubRanks.RANGO_MAESTRO:
-        multiplier += MASTER_RANK_BONUS
+        bonus += MASTER_RANK_BONUS
     if report.solo:
-        multiplier += SOLO_BONUS
+        bonus += SOLO_BONUS
     if report.multiple_targets:
-        multiplier += MULTIPLE_TARGETS_BONUS
+        bonus += MULTIPLE_TARGETS_BONUS
+    return bonus
+
+
+def get_multiplier(report: HuntReport) -> int:
+    """Multiplicador total en centésimas. Cada misión tiene un solo rango, así que bajo y maestro se excluyen."""
+    multiplier = BASE_MULTIPLIER + get_bonus(report)
     if report.quest_rank is SubRanks.RANGO_BAJO:
         multiplier //= LOW_RANK_DIVISOR
     return multiplier

@@ -22,6 +22,10 @@ def format_name(value: str) -> str:
     return value.replace("_", " ").capitalize()
 
 
+def monsters_text(count: int) -> str:
+    return "1 monstruo" if count == 1 else f"{count} monstruos"
+
+
 def rank_name(rank: Ranks) -> str:
     return RANK_LABELS.get(rank, format_name(rank))
 
