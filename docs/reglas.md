@@ -19,18 +19,16 @@ Los valores están en `src/services/ranking.py`. El análisis de equilibrio, en 
 |---|---:|
 | Rango alto | ninguna |
 | Rango maestro | +0,5 (×1,5 si no hay más bonificaciones) |
-| En solitario (1 persona) | +2 |
-| 9 o 10 estrellas (solo curtido) | +1,2 |
-| Varios objetivos | +1,3 |
+| En solitario | +2 |
+| Varios objetivos (2 a 4 monstruos; la misma con cualquier número) | +1,3 |
 
 No hay archicurtidos de rango bajo. Sin más bonificaciones, valen 250 en rango alto y 375 en rango maestro.
 
 ## Excepciones
 
-- Los curtidos de 10 estrellas cuentan como los de 9.
 - Los monstruos especiales cuentan siempre como archicurtidos: Alatreon, Fatalis, Gogmazios, Kulve Taroth y Safi'jiiva.
 - Omega Planetes solo puede ser normal o curtido.
-- En Rise, los afligidos (solo en rango maestro) y los Apex cuentan como curtidos. Los Risen, Primordial Malzeno y Amatsu, como archicurtidos. No hay bonificación de 9 o 10 estrellas.
+- En Rise, los afligidos (solo en rango maestro) y los Apex cuentan como curtidos. Los Risen, Primordial Malzeno y Amatsu, como archicurtidos.
 - No valen las misiones de evento fáciles de repetir: "Aquí no hay quien viva".
 
 Las listas de monstruos con dificultad fija y de misiones excluidas están en `src/models/monster.py`.
@@ -73,13 +71,15 @@ Solo cuenta para quien ya tiene cuenta. Los valores están en `src/services/acti
 
 | Punto | Contradicción | Qué se ha aplicado |
 |---|---|---|
-| Combinación máxima (sección 3 y caso E) | Aplica las 9 estrellas de curtido a un archicurtido y pide 1500. | Resuelta: un archicurtido no puede llevarlas. Su máximo es 250 × (1 + 0,5 + 2 + 1,3) = 1200. |
+| Combinación máxima (sección 3 y caso E) | Aplica las 9 estrellas de curtido a un archicurtido y pide 1500. | Resuelta: ya no hay bonificación de 9 estrellas. El máximo es 250 × (1 + 0,5 + 2 + 1,3) = 1200. |
 | Rango bajo | Sumaba +0,5, así que daba más puntos que el rango alto. | Resuelta: multiplica el total por 0,5. |
 | Saltar rangos | Prohíbe saltar subrangos y a la vez exige conservar los puntos sobrantes. | Resuelta: cada caza sube un subrango como mucho y los sobrantes se borran. |
 
 ## Cambios posteriores al reglamento
 
 Las penalizaciones originales (−120 por derrota, y −100, −200 y −300 en misiones en grupo de más de ×3) se sustituyeron por la regla única de arriba. Por eso los casos G, H, I y J esperan −100, −160, −160 y −160.
+
+Se quitó la bonificación de 9 o 10 estrellas (+1,2 en curtidos). Sin ella, una misión en grupo no pasa de ×2,8, así que el caso I se comprueba con ese multiplicador. `/hunt` tampoco pide ya el tiempo ni cuántas personas erais: solo si fue en solitario (opción `solear`). Para una misión de varios objetivos se rellenan `monstruo_2` a `monstruo_4`, y con eso se aplica la bonificación. También se elige el arma (`arma`), que no cambia los puntos: la tarjeta de perfil muestra en cada juego el arma más usada y el monstruo más cazado (solo victorias). Si empatan, gana el más usado en los otros juegos y, después, el orden alfabético. Las cazas ya registradas conservan sus puntos.
 
 ## Tests
 

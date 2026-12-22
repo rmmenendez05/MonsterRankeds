@@ -34,7 +34,6 @@ BASE_POINTS = {
 BASE_MULTIPLIER = 100
 MASTER_RANK_BONUS = 50  # sin más bonificaciones, el rango maestro es ×1,5
 SOLO_BONUS = 200
-NINE_STARS_BONUS = 120
 MULTIPLE_TARGETS_BONUS = 130
 # El rango bajo no se suma: divide entre dos el multiplicador total (×0,5)
 LOW_RANK_DIVISOR = 2
@@ -79,8 +78,6 @@ def get_multiplier(report: HuntReport) -> int:
         multiplier += MASTER_RANK_BONUS
     if report.solo:
         multiplier += SOLO_BONUS
-    if report.nine_stars and report.hunt_type is HuntTypes.CURTIDO:
-        multiplier += NINE_STARS_BONUS
     if report.multiple_targets:
         multiplier += MULTIPLE_TARGETS_BONUS
     if report.quest_rank is SubRanks.RANGO_BAJO:

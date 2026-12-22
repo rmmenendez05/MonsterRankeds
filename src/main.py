@@ -1,12 +1,12 @@
 import logging
 
 import discord
-from discord import app_commands
 
 from controller.activity_controller import ActivityController
 from controller.hunt_controller import HuntController
 from controller.user_controller import UserController
-from core.constants import DISCORD_GUILD_ID, DISCORD_TOKEN, ENV_FILE
+from core.command_log import LoggedCommandTree, setup_command_log
+from core.constants import DISCORD_GUILD_ID, DISCORD_TOKEN, ENV_FILE, LOGS_DIR
 from core.database import init_database
 from repository.hunt_repository import HuntRepository
 from repository.user_repository import UserRepository
@@ -21,7 +21,7 @@ class MonsterRankedsBot(discord.Client):
     def __init__(self, guild_id: int | None = None):
         # Los comandos de barra no necesitan intents privilegiados
         super().__init__(intents=discord.Intents.default())
-        self.tree = app_commands.CommandTree(self)
+        self.tree = LoggedCommandTree(self)
         self.guild_id = guild_id
 
     async def setup_hook(self) -> None:
@@ -49,13 +49,15 @@ def register_commands(bot: MonsterRankedsBot) -> None:
         )
 
     users = UserRepository()
-    UserController(UserService(users)).register(bot.tree)
-    HuntController(HuntService(users, HuntRepository())).register(bot.tree)
+    hunts = HuntService(users, HuntRepository())
+    UserController(UserService(users), hunts).register(bot.tree)
+    HuntController(hunts).register(bot.tree)
     ActivityController(ActivityService(users)).register(bot)
 
 
 def main() -> None:
     discord.utils.setup_logging()
+    setup_command_log(LOGS_DIR)
 
     if not DISCORD_TOKEN:
         raise SystemExit(f"Falta DISCORD_TOKEN en {ENV_FILE}")

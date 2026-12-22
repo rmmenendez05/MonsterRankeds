@@ -16,6 +16,7 @@ from models.user import MonsterHunterGames, SubRanks, User
 from repository.hunt_repository import HuntRepository
 from repository.user_repository import UserRepository
 from services.activity import HUNT_ACTIVITY
+from services.hunt_stats import Favorites, get_favorites
 from services.ranking import (
     Score,
     apply_points,
@@ -36,10 +37,6 @@ class UnknownMonsterError(Exception):
 
 class QuestRankNotAvailableError(Exception):
     """Ese juego no tiene misiones de ese rango."""
-
-
-class NineStarsNotAvailableError(Exception):
-    """La bonificación de 9 estrellas solo vale para curtidos de World y Wilds."""
 
 
 class AfflictedRankError(Exception):
@@ -100,14 +97,10 @@ class HuntService:
         """Calcula los puntos de la caza y actualiza el rango del personaje."""
         if quest_name and _simplify(quest_name) in {_simplify(q) for q in EXCLUDED_QUESTS}:
             raise ExcludedQuestError
-        monster = next(
-            (m for m in MONSTERS[report.game] if _simplify(m) == _simplify(report.monster)), None
-        )
-        if monster is None:
-            raise UnknownMonsterError
-        report = replace(report, monster=monster)
+        monster, *extras = (_find_monster(report.game, name) for name in report.monsters)
+        report = replace(report, monster=monster, extra_monsters=extras)
         if monster in ALWAYS_ARCHICURTIDO:
-            report = replace(report, hunt_type=HuntTypes.ARCHICURTIDO, nine_stars=False)
+            report = replace(report, hunt_type=HuntTypes.ARCHICURTIDO)
         elif monster in ALWAYS_CURTIDO:
             report = replace(report, hunt_type=HuntTypes.CURTIDO)
         self._check_rules(report)
@@ -165,8 +158,10 @@ class HuntService:
             and report.quest_rank is not SubRanks.RANGO_MAESTRO
         ):
             raise AfflictedRankError
-        if report.nine_stars and (is_rise or not is_curtido):
-            raise NineStarsNotAvailableError
+
+    def get_favorites(self, user: User) -> dict[MonsterHunterGames, Favorites]:
+        """Monstruo más cazado y arma más usada de cada juego, para la tarjeta."""
+        return get_favorites(self.hunts.get_by_user(user.id))
 
     def get_history(self, discord_id: int, game: MonsterHunterGames | None = None) -> list[Hunt]:
         """Cazas del usuario, de la más reciente a la más antigua."""
@@ -174,6 +169,14 @@ class HuntService:
         if user is None:
             raise AccountNotFoundError
         return self.hunts.get_by_user(user.id, game)
+
+
+def _find_monster(game: MonsterHunterGames, name: str) -> str:
+    """Nombre del monstruo tal como está en la lista del juego."""
+    found = next((m for m in MONSTERS[game] if _simplify(m) == _simplify(name)), None)
+    if found is None:
+        raise UnknownMonsterError
+    return found
 
 
 def _simplify(name: str) -> str:

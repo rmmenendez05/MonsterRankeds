@@ -55,12 +55,11 @@ PROFILES = [
 ]
 
 
-def make_report(hunt_type=NORMAL, quest_rank=ALTO, solo=False, nine=False, multiple=False,
+def make_report(hunt_type=NORMAL, quest_rank=ALTO, solo=False, multiple=False,
                 won=True, deaths=0) -> HuntReport:
     return HuntReport(
         game=MonsterHunterGames.MH_WORLD, monster="", hunt_type=hunt_type, quest_rank=quest_rank,
-        won=won, deaths=deaths, players=1 if solo else 4,
-        duration_seconds=MINUTES[hunt_type] * 60, nine_stars=nine, multiple_targets=multiple,
+        won=won, deaths=deaths, solo=solo, multiple_targets=multiple,
     )
 
 
@@ -143,18 +142,16 @@ def print_best_combinations() -> None:
             if hunt_type is ARCHICURTIDO and rank is BAJO:
                 continue  # no existen
             for solo in flags:
-                for nine in flags if hunt_type is CURTIDO else (False,):
-                    for multiple in flags:
-                        values = dict(hunt_type=hunt_type, quest_rank=rank, solo=solo, nine=nine,
-                                      multiple=multiple)
-                        extras = [text for text, on in (("solitario", solo), ("9 estrellas", nine),
-                                                        ("varios objetivos", multiple)) if on]
-                        points = score(**values)
-                        combinations.append([
-                            ", ".join([format_name(hunt_type), format_name(rank).lower(), *extras]),
-                            "×" + number(get_multiplier(make_report(**values)) / 100, 2), points,
-                            points_per_minute(points, MINUTES[hunt_type] * 60),
-                        ])
+                for multiple in flags:
+                    values = dict(hunt_type=hunt_type, quest_rank=rank, solo=solo, multiple=multiple)
+                    extras = [text for text, on in (("solitario", solo),
+                                                    ("varios objetivos", multiple)) if on]
+                    points = score(**values)
+                    combinations.append([
+                        ", ".join([format_name(hunt_type), format_name(rank).lower(), *extras]),
+                        "×" + number(get_multiplier(make_report(**values)) / 100, 2), points,
+                        points_per_minute(points, MINUTES[hunt_type] * 60),
+                    ])
     combinations.sort(key=lambda row: -row[3])
     table(["Combinación", "Multiplicador", "Puntos", "Puntos/min"],
           [[*row[:3], number(row[3])] for row in combinations[:8]])
@@ -186,7 +183,7 @@ def print_profiles() -> None:
     print("## Simulación de perfiles\n")
     print(f"**Todo lo de la primera tabla son hipótesis**, no datos reales. Cada perfil se simula "
           f"{RUNS} veces, con un máximo de {MAX_HUNTS} cazas. En una derrota se supone un desmayo "
-          "en grupo y tres en solitario. No se aplican 9 estrellas ni varios objetivos. "
+          "en grupo y tres en solitario. No se aplican varios objetivos. "
           "En los rangos que lo exigen, todos pasan a misiones de rango maestro.\n")
     table(["Perfil", "Rango de misión", "Dificultades", "Solitario", "Victorias", "Victorias con desmayo"], [
         [p.name, format_name(p.quest_rank),

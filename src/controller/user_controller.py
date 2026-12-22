@@ -9,6 +9,7 @@ from controller.responses import read_avatar, send_account_not_found, send_card
 from models.character import Character
 from models.user import MonsterHunterGames
 from services.display_names import GAME_NAMES, SHORT_GAME_NAMES, points_text
+from services.hunt_service import HuntService
 from services.ranking import progress_key, total_points
 from services.ranking_card import RankingRow, render_ranking_card
 from services.user_service import (
@@ -25,8 +26,9 @@ ALL_GAMES_NAME = "Todos los juegos"
 class UserController:
     """Recibe las peticiones de Discord, llama al servicio y responde."""
 
-    def __init__(self, service: UserService):
+    def __init__(self, service: UserService, hunts: HuntService):
         self.service = service
+        self.hunts = hunts  # para el monstruo y el arma favoritos de la tarjeta
 
     def register(self, tree: app_commands.CommandTree) -> None:
         @tree.command(name="login", description="Crea tu cuenta")
@@ -100,7 +102,12 @@ class UserController:
             return
 
         await send_card(
-            interaction, user, characters, f"Perfil de {user.hunter_id}", avatar_of=target
+            interaction,
+            user,
+            characters,
+            f"Perfil de {user.hunter_id}",
+            self.hunts.get_favorites(user),
+            avatar_of=target,
         )
 
     async def link(
@@ -117,6 +124,7 @@ class UserController:
             user,
             [character],
             f"¡Personaje vinculado! Perfil de {user.hunter_id} en {GAME_NAMES[game]}",
+            self.hunts.get_favorites(user),
         )
 
     async def ranking(

@@ -44,18 +44,18 @@ Puntos por minuto con las duraciones orientativas. Una misión con varios objeti
 
 |Combinación|Multiplicador|Puntos|Puntos/min|
 |---|---:|---:|---:|
-|Curtido, rango maestro, solitario, 9 estrellas, varios objetivos|×6,00|480|48,0|
 |Archicurtido, rango maestro, solitario, varios objetivos|×4,80|1200|48,0|
-|Curtido, rango alto, solitario, 9 estrellas, varios objetivos|×5,50|440|44,0|
 |Archicurtido, rango alto, solitario, varios objetivos|×4,30|1075|43,0|
 |Normal, rango maestro, solitario, varios objetivos|×4,80|192|38,4|
 |Curtido, rango maestro, solitario, varios objetivos|×4,80|384|38,4|
-|Curtido, rango maestro, solitario, 9 estrellas|×4,70|376|37,6|
 |Archicurtido, rango maestro, solitario|×3,50|875|35,0|
+|Normal, rango alto, solitario, varios objetivos|×4,30|172|34,4|
+|Curtido, rango alto, solitario, varios objetivos|×4,30|344|34,4|
+|Archicurtido, rango alto, solitario|×3,00|750|30,0|
 
 ## Simulación de perfiles
 
-**Todo lo de la primera tabla son hipótesis**, no datos reales. Cada perfil se simula 300 veces, con un máximo de 5000 cazas. En una derrota se supone un desmayo en grupo y tres en solitario. No se aplican 9 estrellas ni varios objetivos. En los rangos que lo exigen, todos pasan a misiones de rango maestro.
+**Todo lo de la primera tabla son hipótesis**, no datos reales. Cada perfil se simula 300 veces, con un máximo de 5000 cazas. En una derrota se supone un desmayo en grupo y tres en solitario. No se aplican varios objetivos. En los rangos que lo exigen, todos pasan a misiones de rango maestro.
 
 |Perfil|Rango de misión|Dificultades|Solitario|Victorias|Victorias con desmayo|
 |---|---:|---:|---:|---:|---:|

@@ -3,12 +3,13 @@
 import sqlite3
 import tempfile
 import unittest
+import uuid
 from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
 from core import database
-from models.hunt import HuntTypes
+from models.hunt import HuntTypes, Weapons
 from models.user import MonsterHunterGames, Ranks, SubRanks
 from repository.hunt_repository import HuntRepository
 from repository.user_repository import UserRepository
@@ -20,7 +21,6 @@ from services.hunt_service import (
     HuntService,
     LowRankArchicurtidoError,
     NeverArchicurtidoError,
-    NineStarsNotAvailableError,
     QuestRankNotAvailableError,
     UnknownMonsterError,
 )
@@ -32,6 +32,7 @@ from tests.test_ranking import make_report
 
 WORLD, RISE, WILDS = MonsterHunterGames
 PLAYER = 77
+USER = str(uuid.uuid4())
 
 
 class DatabaseTestCase(unittest.TestCase):
@@ -55,11 +56,13 @@ class HuntServiceTests(DatabaseTestCase):
         self.accounts.link(PLAYER, WORLD, "Ana")
 
     def test_saves_hunt_and_updates_rank(self):
-        report = make_report(HuntTypes.CURTIDO, players=1, nine_stars=True, monster="azure rathalos")
+        report = make_report(
+            HuntTypes.CURTIDO, solo=True, multiple_targets=True, monster="azure rathalos"
+        )
         result = self.service.report_hunt(PLAYER, report)
 
-        # 80 × (1 + 2 + 1,2) = 336: sube un subrango y los 136 que sobran se pierden
-        self.assertEqual(result.score.total, 336)
+        # 80 × (1 + 2 + 1,3) = 344: sube un subrango y los 144 que sobran se pierden
+        self.assertEqual(result.score.total, 344)
         _, (character,) = self.accounts.get_profile(PLAYER)
         self.assertEqual(
             (character.rank, character.subrank, character.rank_exp),
@@ -67,7 +70,25 @@ class HuntServiceTests(DatabaseTestCase):
         )
         (hunt,) = self.service.get_history(PLAYER)
         self.assertEqual(hunt.report, result.report)
-        self.assertEqual((hunt.report.monster, hunt.points), ("Azure Rathalos", 336))
+        self.assertEqual((hunt.report.monster, hunt.points), ("Azure Rathalos", 344))
+
+    def test_extra_monsters_are_saved_with_their_real_names(self):
+        report = make_report(extra_monsters=["rathian", "DIABLOS"], multiple_targets=True)
+        result = self.service.report_hunt(PLAYER, report)
+        self.assertEqual(result.report.extra_monsters, ["Rathian", "Diablos"])
+        (hunt,) = self.service.get_history(PLAYER)
+        self.assertEqual(hunt.report, result.report)
+
+    def test_weapon_is_saved(self):
+        self.service.report_hunt(PLAYER, make_report(weapon=Weapons.CORNAMUSA))
+        (hunt,) = self.service.get_history(PLAYER)
+        self.assertEqual(hunt.report.weapon, Weapons.CORNAMUSA)
+
+    def test_extra_monsters_must_be_from_the_same_game(self):
+        for extras in (["Pikachu"], ["Rathian", "Rey Dau"]):
+            with self.subTest(extras=extras), self.assertRaises(UnknownMonsterError):
+                self.service.report_hunt(PLAYER, make_report(extra_monsters=extras))
+        self.assertEqual(self.service.get_history(PLAYER), [])
 
     def test_top_ranks_only_move_with_master_rank_quests(self):
         bajo, alto, maestro = SubRanks
@@ -122,11 +143,11 @@ class HuntServiceTests(DatabaseTestCase):
 
     def test_stats(self):
         self.assertIsNone(calculate_stats([]))
-        self.service.report_hunt(PLAYER, make_report(duration_seconds=300))
-        self.service.report_hunt(PLAYER, make_report(won=False, deaths=1, duration_seconds=300))
+        self.service.report_hunt(PLAYER, make_report())
+        self.service.report_hunt(PLAYER, make_report(won=False, deaths=1))
         stats = calculate_stats(self.service.get_history(PLAYER))
         self.assertEqual((stats.hunts, stats.wins, stats.points, stats.deaths), (2, 1, -120, 1))
-        self.assertEqual((stats.best, stats.win_rate, stats.points_per_minute), (40, 0.5, -12))
+        self.assertEqual((stats.best, stats.win_rate), (40, 0.5))
 
     def test_special_monster_counts_as_archicurtido(self):
         self.accounts.link(PLAYER, WILDS, "Ana")
@@ -138,9 +159,7 @@ class HuntServiceTests(DatabaseTestCase):
             (WORLD, "Fatalis", SubRanks.RANGO_MAESTRO, 375),
         ):
             for hunt_type in HuntTypes:
-                report = make_report(
-                    hunt_type, game=game, monster=monster, quest_rank=rank, nine_stars=True
-                )
+                report = make_report(hunt_type, game=game, monster=monster, quest_rank=rank)
                 with self.subTest(monster=monster, hunt_type=hunt_type):
                     result = self.service.report_hunt(PLAYER, report)
                     self.assertEqual(result.report.hunt_type, HuntTypes.ARCHICURTIDO)
@@ -176,10 +195,6 @@ class HuntServiceTests(DatabaseTestCase):
         for error, report in (
             (AfflictedRankError, make_report(curtido, game=RISE, monster="Magnamalo")),
             (NeverArchicurtidoError, make_report(archicurtido, game=RISE, monster="Magnamalo")),
-            (
-                NineStarsNotAvailableError,
-                make_report(game=RISE, monster="Apex Zinogre", nine_stars=True),
-            ),
         ):
             with self.subTest(error=error.__name__), self.assertRaises(error):
                 self.service.report_hunt(PLAYER, report)
@@ -243,12 +258,6 @@ class HuntServiceTests(DatabaseTestCase):
                 PLAYER,
                 make_report(HuntTypes.ARCHICURTIDO, quest_rank=SubRanks.RANGO_BAJO),
             ),
-            (NineStarsNotAvailableError, PLAYER, make_report(nine_stars=True)),
-            (
-                NineStarsNotAvailableError,
-                PLAYER,
-                make_report(HuntTypes.ARCHICURTIDO, nine_stars=True),
-            ),
             (
                 QuestRankNotAvailableError,
                 PLAYER,
@@ -259,31 +268,6 @@ class HuntServiceTests(DatabaseTestCase):
             with self.subTest(error=error.__name__), self.assertRaises(error):
                 self.service.report_hunt(player, report)
         self.assertEqual(self.service.get_history(PLAYER), [])
-
-
-class MigrationTests(DatabaseTestCase):
-    def test_nine_stars_difficulty_becomes_a_flag(self):
-        database.init_database()
-        with closing(sqlite3.connect(self.file)) as conn, conn:
-            conn.execute("ALTER TABLE hunts DROP COLUMN nine_stars")
-            conn.execute("INSERT INTO users (id, discord_id, username) VALUES ('u', 1, 'ana')")
-            for hunt_id, hunt_type in (("a", "CURTIDO_9_ESTRELLAS"), ("b", "ARCHICURTIDO")):
-                conn.execute(
-                    "INSERT INTO hunts (id, user_id, game, monster, hunt_type, quest_rank, won,"
-                    " deaths, players, duration_seconds, multiple_targets, points, created_at)"
-                    " VALUES (?, 'u', 'MH_WORLD', 'Rathian', ?, 'RANGO_ALTO', 1, 0, 1, 60, 0, 96,"
-                    " '2026-12-21T00:00:00+00:00')",
-                    (hunt_id, hunt_type),
-                )
-        database.init_database()
-        database.init_database()  # repetirla no debe cambiar nada
-        with database.get_connection() as conn:
-            rows = conn.execute(
-                "SELECT hunt_type, nine_stars, points FROM hunts ORDER BY id"
-            ).fetchall()
-        self.assertEqual(
-            [tuple(row) for row in rows], [("CURTIDO", 1, 96), ("ARCHICURTIDO", 0, 96)]
-        )
 
 
 if __name__ == "__main__":

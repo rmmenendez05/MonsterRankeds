@@ -4,7 +4,7 @@ from functools import lru_cache
 
 from PIL import Image, ImageChops
 
-from core.constants import ICONS_DIR
+from core.constants import RANK_ICONS_DIR
 from models.user import Ranks
 
 ICON_FILES = {
@@ -25,7 +25,7 @@ CROP = 0.07
 @lru_cache
 def render_rank_icon(rank: Ranks, size: int, background: str) -> Image.Image:
     """Devuelve el icono con su fondo oscuro fundido con el color indicado."""
-    with Image.open(ICONS_DIR / ICON_FILES[rank]) as source:
+    with Image.open(RANK_ICONS_DIR / ICON_FILES[rank]) as source:
         icon = source.convert("RGB")
     width, height = icon.size
     box = (width * CROP, height * CROP, width * (1 - CROP), height * (1 - CROP))

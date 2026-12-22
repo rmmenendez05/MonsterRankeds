@@ -47,6 +47,28 @@ def draw_avatar(
     image.paste(backdrop, position, mask.resize(picture.size))
 
 
+# Diferencia de color con la esquina que aún se considera fondo
+BACKGROUND_TOLERANCE = 40
+
+
+def load_icon(path) -> Image.Image:
+    """Icono cuadrado y con fondo transparente, aunque el PNG traiga uno de color liso.
+
+    Se rellena desde cada esquina: así lo del mismo color dentro del dibujo, rodeado de su
+    borde, no se toca.
+    """
+    with Image.open(path) as source:
+        icon = source.convert("RGBA")
+    width, height = icon.size
+    for corner in ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1)):
+        if icon.getpixel(corner)[3]:
+            ImageDraw.floodfill(icon, corner, (0, 0, 0, 0), thresh=BACKGROUND_TOLERANCE)
+    side = max(width, height)
+    square = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    square.paste(icon, ((side - width) // 2, (side - height) // 2))
+    return square
+
+
 def draw_text(
     draw: ImageDraw.ImageDraw,
     position: tuple[int, int],

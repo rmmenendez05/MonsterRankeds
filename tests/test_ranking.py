@@ -27,9 +27,7 @@ def make_report(hunt_type=NORMAL, **changes) -> HuntReport:
         "quest_rank": ALTO,
         "won": True,
         "deaths": 0,
-        "players": 4,
-        "duration_seconds": 600,
-        "nine_stars": False,
+        "solo": False,
         "multiple_targets": False,
     }
     return HuntReport(**(values | changes))
@@ -44,22 +42,21 @@ class RulebookScoreTests(unittest.TestCase):
         self.assertEqual(total(), 40)
 
     def test_b_normal_solo(self):
-        self.assertEqual(total(players=1), 120)
+        self.assertEqual(total(solo=True), 120)
 
     def test_c_curtido_solo(self):
-        self.assertEqual(total(CURTIDO, players=1), 240)
+        self.assertEqual(total(CURTIDO, solo=True), 240)
 
     def test_d_archicurtido_solo(self):
-        self.assertEqual(total(ARCHICURTIDO, players=1), 750)
+        self.assertEqual(total(ARCHICURTIDO, solo=True), 750)
 
     def test_e_maximum(self):
-        """El reglamento pedía 1500, pero un archicurtido no puede llevar las 9 estrellas.
+        """El reglamento pedía 1500 con las 9 estrellas, que ya no existen.
 
-        Sin ellas son 250 × (1 + 0,5 + 2 + 1,3) = 250 × 4,8 = 1200.
+        Son 250 × (1 + 0,5 + 2 + 1,3) = 250 × 4,8 = 1200.
         """
-        values = {"quest_rank": MAESTRO, "players": 1, "multiple_targets": True}
+        values = {"quest_rank": MAESTRO, "solo": True, "multiple_targets": True}
         self.assertEqual(total(ARCHICURTIDO, **values), 1200)
-        self.assertEqual(total(ARCHICURTIDO, nine_stars=True, **values), 1200)
 
     def test_f_win_with_two_deaths(self):
         self.assertEqual(total(deaths=2), -80)
@@ -72,28 +69,26 @@ class RulebookScoreTests(unittest.TestCase):
     def test_h_defeat_with_one_death(self):
         self.assertEqual(total(won=False, deaths=1), -160)
 
-    def test_i_group_defeat_above_x3_uses_the_same_penalty(self):
-        self.assertEqual(self._defeat_above_x3(players=4), -160)
+    def test_i_group_defeat_with_the_highest_multiplier_uses_the_same_penalty(self):
+        """Sin las 9 estrellas, en grupo no se pasa de ×2,8: ya no hay misiones de más de ×3."""
+        report = self._defeat_with_every_bonus(solo=False)
+        self.assertEqual(get_multiplier(report), 280)
+        self.assertEqual(calculate_score(report).total, -160)
 
     def test_j_solo_defeat_above_x3_uses_the_same_penalty(self):
-        self.assertEqual(self._defeat_above_x3(players=1), -160)
+        report = self._defeat_with_every_bonus(solo=True)
+        self.assertGreater(get_multiplier(report), 300)
+        self.assertEqual(calculate_score(report).total, -160)
 
     def test_m_low_and_master_bonus_are_exclusive(self):
         multipliers = {rank: get_multiplier(make_report(quest_rank=rank)) for rank in SubRanks}
         self.assertEqual(multipliers, {BAJO: 50, ALTO: 100, MAESTRO: 150})
 
-    def _defeat_above_x3(self, players: int) -> int:
-        report = make_report(
-            CURTIDO,
-            quest_rank=MAESTRO,
-            nine_stars=True,
-            multiple_targets=True,
-            players=players,
-            won=False,
-            deaths=1,
+    @staticmethod
+    def _defeat_with_every_bonus(solo: bool) -> HuntReport:
+        return make_report(
+            CURTIDO, quest_rank=MAESTRO, multiple_targets=True, solo=solo, won=False, deaths=1
         )
-        self.assertGreater(get_multiplier(report), 300)
-        return calculate_score(report).total
 
 
 class ScoreRuleTests(unittest.TestCase):
@@ -102,32 +97,22 @@ class ScoreRuleTests(unittest.TestCase):
             with self.subTest(hunt_type=hunt_type):
                 self.assertEqual(total(hunt_type, quest_rank=MAESTRO), points)
         # Se suma a las demás bonificaciones: 40 × (1 + 0,5 + 2)
-        self.assertEqual(total(quest_rank=MAESTRO, players=1), 140)
+        self.assertEqual(total(quest_rank=MAESTRO, solo=True), 140)
 
     def test_archicurtido_by_rank(self):
         self.assertEqual(total(ARCHICURTIDO), 250)
         self.assertEqual(total(ARCHICURTIDO, quest_rank=MAESTRO), 375)
-        self.assertEqual(total(ARCHICURTIDO, quest_rank=MAESTRO, players=1), 875)
+        self.assertEqual(total(ARCHICURTIDO, quest_rank=MAESTRO, solo=True), 875)
 
     def test_low_rank_gives_half_of_high_rank(self):
         self.assertEqual(total(quest_rank=BAJO), 20)
         self.assertEqual(total(CURTIDO, quest_rank=BAJO), 40)
-        self.assertEqual(total(quest_rank=BAJO, players=1), 60)
-        for hunt_type, players, nine, multiple in product(
-            (NORMAL, CURTIDO), (1, 4), (False, True), (False, True)
-        ):
-            values = {"players": players, "nine_stars": nine, "multiple_targets": multiple}
+        self.assertEqual(total(quest_rank=BAJO, solo=True), 60)
+        for hunt_type, solo, multiple in product((NORMAL, CURTIDO), (False, True), (False, True)):
+            values = {"solo": solo, "multiple_targets": multiple}
             with self.subTest(hunt_type=hunt_type, **values):
                 low = total(hunt_type, quest_rank=BAJO, **values)
                 self.assertEqual(low * 2, total(hunt_type, **values))
-
-    def test_nine_stars_only_applies_to_curtido(self):
-        self.assertEqual(total(NORMAL, nine_stars=True), 40)
-        self.assertEqual(total(ARCHICURTIDO, nine_stars=True), 250)
-        self.assertEqual(total(CURTIDO, nine_stars=True), 176)
-
-    def test_only_one_player_counts_as_solo(self):
-        self.assertEqual([total(players=n) for n in (1, 2, 3, 4)], [120, 40, 40, 40])
 
     def test_penalty_is_capped(self):
         self.assertEqual([total(won=False, deaths=n) for n in range(4)], [-100, -160, -180, -180])
@@ -135,16 +120,15 @@ class ScoreRuleTests(unittest.TestCase):
 
     def test_every_combination_is_exact_and_within_limits(self):
         flags = (False, True)
-        for hunt_type, rank, players, nine, multiple, won, deaths in product(
-            HuntTypes, SubRanks, (1, 4), flags, flags, flags, range(6)
+        for hunt_type, rank, solo, multiple, won, deaths in product(
+            HuntTypes, SubRanks, flags, flags, flags, range(6)
         ):
             if hunt_type is ARCHICURTIDO and rank is BAJO:
                 continue  # no existen
             report = make_report(
                 hunt_type,
                 quest_rank=rank,
-                players=players,
-                nine_stars=nine,
+                solo=solo,
                 multiple_targets=multiple,
                 won=won,
                 deaths=deaths,

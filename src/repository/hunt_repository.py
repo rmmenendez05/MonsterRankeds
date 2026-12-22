@@ -1,11 +1,16 @@
+import json
 import sqlite3
 import uuid
 from datetime import datetime
 
 from core.database import get_connection
 from models.character import Character
-from models.hunt import Hunt, HuntReport, HuntTypes
+from models.hunt import Hunt, HuntReport, HuntTypes, Weapons
 from models.user import MonsterHunterGames, SubRanks
+
+
+# Dificultades que ya no existen, guardadas en cazas antiguas. Se leen sin reescribirlas
+OLD_HUNT_TYPES = {"CURTIDO_9_ESTRELLAS": HuntTypes.CURTIDO}
 
 
 class HuntRepository:
@@ -16,23 +21,22 @@ class HuntRepository:
         report = hunt.report
         with get_connection() as conn:
             conn.execute(
-                "INSERT INTO hunts (id, user_id, game, monster, hunt_type, quest_rank, won,"
-                " deaths, players, duration_seconds, nine_stars, multiple_targets, points,"
-                " created_at)"
+                "INSERT INTO hunts (id, user_id, game, monster, extra_monsters, hunt_type,"
+                " quest_rank, won, deaths, solo, multiple_targets, weapon, points, created_at)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     str(hunt.id),
                     str(hunt.user_id),
                     report.game.value,
                     report.monster,
+                    json.dumps(report.extra_monsters),
                     report.hunt_type.value,
                     report.quest_rank.value,
                     report.won,
                     report.deaths,
-                    report.players,
-                    report.duration_seconds,
-                    report.nine_stars,
+                    report.solo,
                     report.multiple_targets,
+                    report.weapon and report.weapon.value,
                     hunt.points,
                     hunt.created_at.isoformat(),
                 ),
@@ -68,14 +72,14 @@ class HuntRepository:
             report=HuntReport(
                 game=MonsterHunterGames(row["game"]),
                 monster=row["monster"],
-                hunt_type=HuntTypes(row["hunt_type"]),
+                hunt_type=OLD_HUNT_TYPES.get(row["hunt_type"]) or HuntTypes(row["hunt_type"]),
                 quest_rank=SubRanks(row["quest_rank"]),
                 won=bool(row["won"]),
                 deaths=row["deaths"],
-                players=row["players"],
-                duration_seconds=row["duration_seconds"],
-                nine_stars=bool(row["nine_stars"]),
+                solo=bool(row["solo"]),
                 multiple_targets=bool(row["multiple_targets"]),
+                extra_monsters=json.loads(row["extra_monsters"]),
+                weapon=Weapons(row["weapon"]) if row["weapon"] else None,
             ),
             points=row["points"],
             created_at=datetime.fromisoformat(row["created_at"]),
