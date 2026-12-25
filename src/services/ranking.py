@@ -36,6 +36,7 @@ BASE_MULTIPLIER = 100  # la base, que siempre cuenta una vez
 MASTER_RANK_BONUS = 50
 SOLO_BONUS = 100
 MULTIPLE_TARGETS_BONUS = 30  # la misma con 2 que con 4 monstruos
+# Además, lo ganado se multiplica por el número de monstruos
 # El rango bajo no se suma: divide entre dos el multiplicador total (×0,5)
 LOW_RANK_DIVISOR = 2
 
@@ -58,11 +59,14 @@ class Score:
 
 
 def calculate_score(report: HuntReport) -> Score:
-    """Puntos de una partida: base + base × bonificaciones - penalizaciones."""
+    """Puntos de una partida: (base + base × bonificaciones) × monstruos - penalizaciones.
+
+    Las penalizaciones son por jugador: no se multiplican por los monstruos.
+    """
     base = BASE_POINTS[report.hunt_type]
     multiplier = get_multiplier(report)
     # La división es exacta con los valores actuales; hay un test que lo comprueba
-    earned = base * multiplier // 100 if report.won else 0
+    earned = base * multiplier // 100 * report.monsters if report.won else 0
     lost = report.deaths * DEATH_PENALTY + (0 if report.won else DEFEAT_PENALTY)
     return Score(base, multiplier, earned, min(lost, MAX_PENALTY))
 

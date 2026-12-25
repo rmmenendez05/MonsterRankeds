@@ -151,12 +151,12 @@ class HuntTests(CommandTestCase):
         self.link()
         hunt = HUNT | {"dificultad": "CURTIDO", "solear": True, "monstruos": 2}
         reply = self.run_command(**hunt)
-        # 80 + 80 × (1 + 0,3): dos monstruos dan la bonificación de varios objetivos
+        # Dos monstruos: bonificación de varios objetivos y el resultado por dos
         self.assertIn("**2 monstruos** (curtido): victoria", reply.text)
         self.assertIn("En solitario, 0 desmayos", reply.text)
-        self.assertIn("Caza: 80 + 80 × 1,3 = +184", reply.text)
-        self.assertIn("**Total: +184 puntos**", reply.text)
-        self.assertNotIn("Subes a", reply.text)
+        self.assertIn("Caza: (80 + 80 × 1,3) × 2 = +368", reply.text)
+        self.assertIn("**Total: +368 puntos**", reply.text)
+        self.assertIn("Subes a", reply.text)
 
     def test_options(self):
         bot = MonsterRankedsBot()
@@ -188,14 +188,15 @@ class HuntTests(CommandTestCase):
         self.assertIn("En grupo, 0 desmayos", reply.text)
         self.assertIn("**Total: +40 puntos**", reply.text)
 
-    def test_up_to_four_monsters_count_as_one_bonus(self):
+    def test_points_are_multiplied_by_the_number_of_monsters(self):
         self.link()
-        # 40 + 40 × 0,3: la bonificación es la misma con 2 que con 4 monstruos
-        for monsters, text in ((2, "**2 monstruos**"), (4, "**4 monstruos**")):
+        # (40 + 40 × 0,3) × n: la bonificación es la misma, pero cuenta cada monstruo
+        for monsters, points in ((2, 104), (3, 156), (4, 208)):
             with self.subTest(monsters):
                 reply = self.run_command(**HUNT | {"monstruos": monsters})
-                self.assertIn(text, reply.text)
-                self.assertIn("**Total: +52 puntos**", reply.text)
+                self.assertIn(f"**{monsters} monstruos**", reply.text)
+                self.assertIn(f"Caza: (40 + 40 × 0,3) × {monsters} = +{points}", reply.text)
+                self.assertIn(f"**Total: +{points} puntos**", reply.text)
         reply = self.run_command(**HUNT | {"monstruos": 1})
         self.assertIn("**Total: +40 puntos**", reply.text)
 
@@ -204,6 +205,8 @@ class HuntTests(CommandTestCase):
         reply = self.run_command(**HUNT | {"rango": "RANGO_BAJO", "solear": True})
         self.assertIn("Caza: (40 + 40 × 1) × 0,5 = +40", reply.text)
         self.assertIn("**Total: +40 puntos**", reply.text)
+        reply = self.run_command(**HUNT | {"rango": "RANGO_BAJO", "monstruos": 3})
+        self.assertIn("Caza: (40 + 40 × 0,3) × 0,5 × 3 = +78", reply.text)
 
     def test_defeat_takes_points(self):
         self.link()
@@ -266,7 +269,7 @@ class HistoryTests(CommandTestCase):
             self.assertEqual(hunts, [(1, 40)])
         self.run_command("hunt", **HUNT | {"monstruos": 3})
         text, hunts = self.history_card()
-        self.assertEqual(hunts, [(3, 52), (1, 40)])
+        self.assertEqual(hunts, [(3, 156), (1, 40)])
         self.assertIn("Todavía no hay cazas", self.run_command(juego="MH_RISE").text)
 
     def test_shows_only_the_last_ten(self):

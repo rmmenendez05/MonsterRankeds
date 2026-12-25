@@ -54,14 +54,14 @@ class RulebookScoreTests(unittest.TestCase):
     def test_e_maximum(self):
         """El reglamento pedía 1500 con las 9 estrellas, que ya no existen.
 
-        Son 250 + 250 × (0,5 + 1 + 0,3) = 250 × 2,8 = 700.
+        Son (250 + 250 × (0,5 + 1 + 0,3)) × 4 monstruos = 700 × 4 = 2800.
         """
-        values = {"quest_rank": MAESTRO, "solo": True, "monsters": 2}
-        self.assertEqual(total(ARCHICURTIDO, **values), 700)
+        values = {"quest_rank": MAESTRO, "solo": True, "monsters": 4}
+        self.assertEqual(total(ARCHICURTIDO, **values), 2800)
 
     def test_formula_example(self):
-        """El ejemplo de la fórmula: 80 + 80 × (1 + 0,3) = 184."""
-        self.assertEqual(total(CURTIDO, solo=True, monsters=2), 184)
+        """80 + 80 × (1 + 0,3) = 184 por monstruo: con 2 monstruos, 368."""
+        self.assertEqual(total(CURTIDO, solo=True, monsters=2), 368)
 
     def test_f_win_with_two_deaths(self):
         self.assertEqual(total(deaths=2), -80)
@@ -128,9 +128,18 @@ class ScoreRuleTests(unittest.TestCase):
         self.assertEqual(get_bonus(make_report(quest_rank=BAJO, solo=True)), 100)
         self.assertEqual(get_multiplier(make_report(quest_rank=BAJO, solo=True)), 100)
 
-    def test_several_monsters_give_one_bonus(self):
-        """Con 2 a 4 monstruos la bonificación es la misma: 40 + 40 × 0,3."""
-        self.assertEqual([total(monsters=n) for n in range(1, 5)], [40, 52, 52, 52])
+    def test_points_are_multiplied_by_the_number_of_monsters(self):
+        """Con 2 a 4 monstruos la bonificación es la misma, 0,3, y el resultado se
+        multiplica por cuántos eran: (40 + 40 × 0,3) × n."""
+        self.assertEqual([total(monsters=n) for n in range(1, 5)], [40, 104, 156, 208])
+        self.assertEqual(total(CURTIDO, monsters=3), 312)
+        # En rango bajo también: (40 + 40 × 0,3) × 0,5 × 3
+        self.assertEqual(total(quest_rank=BAJO, monsters=3), 78)
+
+    def test_penalties_are_not_multiplied_by_the_monsters(self):
+        self.assertEqual(total(won=False, deaths=1, monsters=4), -160)
+        # 208 ganados y 60 de un desmayo
+        self.assertEqual(total(deaths=1, monsters=4), 148)
         self.assertFalse(make_report(monsters=1).multiple_targets)
         self.assertTrue(make_report(monsters=4).multiple_targets)
 

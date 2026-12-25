@@ -57,16 +57,16 @@ class HuntServiceTests(DatabaseTestCase):
         report = make_report(HuntTypes.CURTIDO, solo=True, monsters=2)
         result = self.service.report_hunt(PLAYER, report)
 
-        # 80 + 80 × (1 + 0,3) = 184: no llega a los 200 del subrango
-        self.assertEqual(result.score.total, 184)
+        # (80 + 80 × (1 + 0,3)) × 2 = 368: sube un subrango y los 168 que sobran se pierden
+        self.assertEqual(result.score.total, 368)
         _, (character,) = self.accounts.get_profile(PLAYER)
         self.assertEqual(
             (character.rank, character.subrank, character.rank_exp),
-            (Ranks.PAPEL_CON_DIARREA, SubRanks.RANGO_BAJO, 184),
+            (Ranks.PAPEL_CON_DIARREA, SubRanks.RANGO_ALTO, 0),
         )
         (hunt,) = self.service.get_history(PLAYER)
         self.assertEqual(hunt.report, result.report)
-        self.assertEqual((hunt.report.monsters, hunt.points), (2, 184))
+        self.assertEqual((hunt.report.monsters, hunt.points), (2, 368))
 
     def test_reaching_the_subrank_cost_goes_up_and_loses_the_surplus(self):
         # 250 + 250 × 1 = 500: sube un subrango y los 300 que sobran se pierden

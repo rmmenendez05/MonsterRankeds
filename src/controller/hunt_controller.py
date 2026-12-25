@@ -198,14 +198,22 @@ class HuntController:
 
 
 def _format_earned(result: HuntResult) -> str:
-    """La cuenta de la fórmula: base + base × bonificaciones, a la mitad en rango bajo."""
+    """La cuenta de la fórmula: (base + base × bonificaciones) × monstruos, a la mitad en
+    rango bajo."""
+    report = result.report
     base, earned = result.score.base, result.score.earned
-    bonus = get_bonus(result.report)
-    sum_text = f"{base} + {base} × {_format_hundredths(bonus)}" if bonus else str(base)
-    if result.report.quest_rank is SubRanks.RANGO_BAJO:
-        half = _format_hundredths(100 // LOW_RANK_DIVISOR)
-        return f"({sum_text}) × {half} = +{earned}"
-    return f"{sum_text} = +{earned}" if bonus else f"+{earned}"
+    bonus = get_bonus(report)
+    text = f"({base} + {base} × {_format_hundredths(bonus)})" if bonus else str(base)
+    if report.quest_rank is SubRanks.RANGO_BAJO:
+        text += f" × {_format_hundredths(100 // LOW_RANK_DIVISOR)}"
+    if report.monsters > 1:
+        text += f" × {report.monsters}"
+    if text == str(base):
+        return f"+{earned}"
+    # Sin nada detrás, el paréntesis sobra: «40 + 40 × 1 = +80»
+    if bonus and text.endswith(")"):
+        text = text[1:-1]
+    return f"{text} = +{earned}"
 
 
 def _format_hundredths(value: int) -> str:

@@ -40,15 +40,15 @@ Sin desmayos en las victorias. En la derrota se supone un desmayo en grupo y tre
 
 ## Combinaciones más rentables
 
-Puntos por minuto con las duraciones orientativas. Una misión con varios objetivos o en solitario suele durar más, y eso no está incluido.
+Puntos por minuto con las duraciones orientativas, multiplicadas por el número de monstruos. Una misión en solitario suele durar más, y eso no está incluido.
 
 |Combinación|Multiplicador|Puntos|Puntos/min|
 |---|---:|---:|---:|
-|Archicurtido, rango maestro, solitario, varios objetivos|×2,80|700|28,0|
+|Archicurtido, rango maestro, solitario, 2 monstruos|×5,60|1400|28,0|
 |Archicurtido, rango maestro, solitario|×2,50|625|25,0|
-|Archicurtido, rango alto, solitario, varios objetivos|×2,30|575|23,0|
-|Normal, rango maestro, solitario, varios objetivos|×2,80|112|22,4|
-|Curtido, rango maestro, solitario, varios objetivos|×2,80|224|22,4|
+|Archicurtido, rango alto, solitario, 2 monstruos|×4,60|1150|23,0|
+|Normal, rango maestro, solitario, 2 monstruos|×5,60|224|22,4|
+|Curtido, rango maestro, solitario, 2 monstruos|×5,60|448|22,4|
 |Normal, rango maestro, solitario|×2,50|100|20,0|
 |Curtido, rango maestro, solitario|×2,50|200|20,0|
 |Archicurtido, rango alto, solitario|×2,00|500|20,0|

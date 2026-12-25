@@ -133,8 +133,8 @@ def print_break_even() -> None:
 
 def print_best_combinations() -> None:
     print("## Combinaciones más rentables\n")
-    print("Puntos por minuto con las duraciones orientativas. Una misión con varios objetivos o en "
-          "solitario suele durar más, y eso no está incluido.\n")
+    print("Puntos por minuto con las duraciones orientativas, multiplicadas por el número de "
+          "monstruos. Una misión en solitario suele durar más, y eso no está incluido.\n")
     combinations = []
     flags = (False, True)
     for hunt_type in HuntTypes:
@@ -145,12 +145,13 @@ def print_best_combinations() -> None:
                 for multiple in flags:
                     values = dict(hunt_type=hunt_type, quest_rank=rank, solo=solo, multiple=multiple)
                     extras = [text for text, on in (("solitario", solo),
-                                                    ("varios objetivos", multiple)) if on]
+                                                    ("2 monstruos", multiple)) if on]
+                    report = make_report(**values)
                     points = score(**values)
                     combinations.append([
                         ", ".join([format_name(hunt_type), format_name(rank).lower(), *extras]),
-                        "×" + number(get_multiplier(make_report(**values)) / 100, 2), points,
-                        points_per_minute(points, MINUTES[hunt_type] * 60),
+                        "×" + number(get_multiplier(report) * report.monsters / 100, 2), points,
+                        points_per_minute(points, MINUTES[hunt_type] * 60 * report.monsters),
                     ])
     combinations.sort(key=lambda row: -row[3])
     table(["Combinación", "Multiplicador", "Puntos", "Puntos/min"],

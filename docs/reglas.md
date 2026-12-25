@@ -4,10 +4,10 @@ Los valores están en `src/services/ranking.py`. El análisis de equilibrio, en 
 
 ## Fórmula
 
-- **Victoria:** base + base × suma de bonificaciones − penalización
-- **Victoria en rango bajo:** lo mismo, pero con los puntos ganados a la mitad: (base + base × suma de bonificaciones) × 0,5 − penalización
+- **Victoria:** (base + base × suma de bonificaciones) × monstruos − penalización
+- **Victoria en rango bajo:** lo mismo, pero con los puntos ganados a la mitad: (base + base × suma de bonificaciones) × 0,5 × monstruos − penalización
 - **Derrota:** −penalización
-- **Penalización:** 60 × desmayos, más 100 si se pierde, con un máximo de 180 por jugador y partida. No lleva multiplicador.
+- **Penalización:** 60 × desmayos, más 100 si se pierde, con un máximo de 180 por jugador y partida. No lleva multiplicador ni se multiplica por los monstruos.
 
 | Dificultad | Puntos base |
 |---|---:|
@@ -22,7 +22,9 @@ Los valores están en `src/services/ranking.py`. El análisis de equilibrio, en 
 | En solitario | +1 |
 | Varios objetivos (2 a 4 monstruos; la misma con cualquier número) | +0,3 |
 
-Las bonificaciones no se acumulan unas sobre otras: se suman y se aplican una sola vez sobre la base. Rango maestro en solitario es 0,5 + 1 = 1,5, no 1,5 × 2. Ejemplo: curtido en solitario con varios objetivos, 80 + 80 × (1 + 0,3) = 184.
+Las bonificaciones no se acumulan unas sobre otras: se suman y se aplican una sola vez sobre la base. Rango maestro en solitario es 0,5 + 1 = 1,5, no 1,5 × 2. Ejemplo: curtido en solitario con 2 monstruos, (80 + 80 × (1 + 0,3)) × 2 = 368.
+
+Lo ganado se multiplica por el número de monstruos de la misión, además de la bonificación de varios objetivos: con 3 monstruos, una curtida de rango alto en grupo da (80 + 80 × 0,3) × 3 = 312.
 
 No hay archicurtidos de rango bajo. Sin más bonificaciones, valen 250 en rango alto y 375 en rango maestro.
 
@@ -72,7 +74,7 @@ Solo cuenta para quien ya tiene cuenta. Los valores están en `src/services/acti
 
 | Punto | Contradicción | Qué se ha aplicado |
 |---|---|---|
-| Combinación máxima (sección 3 y caso E) | Aplica las 9 estrellas de curtido a un archicurtido y pide 1500. | Resuelta: ya no hay bonificación de 9 estrellas. El máximo es 250 + 250 × (0,5 + 1 + 0,3) = 700. |
+| Combinación máxima (sección 3 y caso E) | Aplica las 9 estrellas de curtido a un archicurtido y pide 1500. | Resuelta: ya no hay bonificación de 9 estrellas. El máximo es (250 + 250 × (0,5 + 1 + 0,3)) × 4 monstruos = 2800. |
 | Rango bajo | Sumaba +0,5, así que daba más puntos que el rango alto. | Resuelta: multiplica el total por 0,5. |
 | Saltar rangos | Prohíbe saltar subrangos y a la vez exige conservar los puntos sobrantes. | Resuelta: cada caza sube un subrango como mucho y los sobrantes se borran. |
 
@@ -84,7 +86,7 @@ Se quitó la bonificación de 9 o 10 estrellas (+1,2 en curtidos). `/hunt` tampo
 
 Después se quitaron el monstruo y el arma. `/hunt` pide el rango de la misión (bajo, alto o maestro) y cuántos monstruos tenía (opción `monstruos`, de 1 a 4; vacía es 1). Con 2 o más se aplica la bonificación de varios objetivos. La tarjeta de perfil ya no muestra el arma más usada ni el monstruo más cazado, y el historial muestra la estrella del rango de la misión. De las cazas anteriores se guarda cuántos monstruos eran; las de la versión 1.0 con varios objetivos cuentan como dos.
 
-Las bonificaciones pasaron a sumarse sobre la base: se restó 1 a solitario (+2 → +1) y a varios objetivos (+1,3 → +0,3). El máximo es 250 + 250 × (0,5 + 1 + 0,3) = 700, y en grupo no se pasa de ×1,8. Las cazas ya registradas conservan sus puntos.
+Las bonificaciones pasaron a sumarse sobre la base: se restó 1 a solitario (+2 → +1) y a varios objetivos (+1,3 → +0,3). En grupo el multiplicador no pasa de ×1,8. Después, lo ganado pasó a multiplicarse también por el número de monstruos; el máximo es (250 + 250 × (0,5 + 1 + 0,3)) × 4 = 2800. Las cazas ya registradas conservan sus puntos.
 
 ## Tests
 
